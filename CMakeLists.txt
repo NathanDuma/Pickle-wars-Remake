@@ -1,0 +1,57 @@
+cmake_minimum_required(VERSION 3.16)
+project(OpenPickleWars C)
+
+# ---------------------------------------------------------------------------
+# Portable core: strict C89, warnings on. Must stay free of SDL/ultra64.
+# ---------------------------------------------------------------------------
+add_library(pwcore STATIC
+    src/core/pw_bytes.c
+    src/core/pw_arena.c
+    src/core/pw_spr.c
+    src/core/pw_viewer.c
+)
+target_include_directories(pwcore PUBLIC src/core)
+set_target_properties(pwcore PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+if (CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(pwcore PRIVATE -Wall -Wextra -pedantic -Wdeclaration-after-statement)
+endif()
+
+# Platform files may use modern C
+set(PW_PAK_SRC src/platform/pak_mem.c)
+
+# ---------------------------------------------------------------------------
+# Headless test runner (no dependencies)
+# ---------------------------------------------------------------------------
+add_executable(pickle_headless src/platform/platform_headless.c ${PW_PAK_SRC})
+target_link_libraries(pickle_headless PRIVATE pwcore)
+
+# ---------------------------------------------------------------------------
+# SDL2 game (Windows / macOS / Linux)
+# ---------------------------------------------------------------------------
+find_package(SDL2 CONFIG QUIET)
+if (NOT SDL2_FOUND)
+    find_package(PkgConfig QUIET)
+    if (PkgConfig_FOUND)
+        pkg_check_modules(SDL2PC QUIET IMPORTED_TARGET sdl2)
+    endif()
+endif()
+
+if (SDL2_FOUND OR SDL2PC_FOUND)
+    add_executable(pickle src/platform/platform_sdl2.c ${PW_PAK_SRC})
+    target_link_libraries(pickle PRIVATE pwcore)
+    if (TARGET SDL2::SDL2)
+        target_link_libraries(pickle PRIVATE SDL2::SDL2)
+    else()
+        target_link_libraries(pickle PRIVATE PkgConfig::SDL2PC)
+    endif()
+    if (MINGW)
+        # Static libgcc so pickle.exe runs outside the MSYS2 shell (SDL2.dll is copied below)
+        target_link_options(pickle PRIVATE -static-libgcc)
+    endif()
+    if (WIN32 AND TARGET SDL2::SDL2)
+        add_custom_command(TARGET pickle POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:SDL2::SDL2> $<TARGET_FILE_DIR:pickle>)
+    endif()
+else()
+    message(WARNING "SDL2 not found: only pickle_headless will be built")
+endif()

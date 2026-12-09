@@ -1,0 +1,63 @@
+<#
+  build.ps1 - build (and optionally run) OpenPickleWars on Windows.
+
+  .\build.ps1            build only
+  .\build.ps1 -Run       build, then start the game
+  .\build.ps1 -Clean     delete the build folder first (full rebuild)
+  .\build.ps1 -Pak       rebuild data\pw.pak from the game files even if it exists
+  .\build.ps1 -GameDir "C:\path\to\Pickle_Wars"   use a different game folder
+
+  Needs: MSYS2 UCRT64 gcc + cmake + ninja + SDL2 on PATH, and Python.
+#>
+param(
+    [switch]$Run,
+    [switch]$Clean,
+    [switch]$Pak,
+    [string]$GameDir = "$PSScriptRoot\..\Pickle Wars\Pickle_Wars"
+)
+
+$ErrorActionPreference = "Stop"
+Set-Location $PSScriptRoot
+
+function Fail($msg) {
+    Write-Host "ERROR: $msg" -ForegroundColor Red
+    exit 1
+}
+
+# --- check tools ------------------------------------------------------------
+foreach ($tool in @("python", "cmake", "ninja", "gcc")) {
+    if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) {
+        Fail "$tool not found on PATH (see README: MSYS2 UCRT64 setup)"
+    }
+}
+
+# --- data pack ----------------------------------------------------------------
+if ($Pak -or -not (Test-Path "data\pw.pak")) {
+    if (-not (Test-Path $GameDir)) {
+        Fail "Game folder not found: $GameDir  (pass -GameDir `"C:\path\to\Pickle_Wars`")"
+    }
+    Write-Host "== Building data\pw.pak from $GameDir" -ForegroundColor Cyan
+    python tools\build_pak.py "$GameDir" data\pw.pak
+    if ($LASTEXITCODE -ne 0) { Fail "build_pak.py failed" }
+}
+
+# --- configure + build ------------------------------------------------------------
+if ($Clean -and (Test-Path "build")) {
+    Write-Host "== Removing build folder" -ForegroundColor Cyan
+    Remove-Item -Recurse -Force "build"
+}
+if (-not (Test-Path "build\build.ninja")) {
+    Write-Host "== Configuring" -ForegroundColor Cyan
+    cmake -S . -B build -G Ninja
+    if ($LASTEXITCODE -ne 0) { Fail "CMake configure failed" }
+}
+Write-Host "== Building" -ForegroundColor Cyan
+cmake --build build
+if ($LASTEXITCODE -ne 0) { Fail "Build failed" }
+Write-Host "== Build OK" -ForegroundColor Green
+
+# --- run --------------------------------------------------------------------------
+if ($Run) {
+    Write-Host "== Running build\pickle.exe" -ForegroundColor Cyan
+    & ".\build\pickle.exe" "data\pw.pak"
+}

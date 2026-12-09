@@ -1,0 +1,45 @@
+# --- Original game data and anything derived from it: never commit ---
+re/unpacked/
+data/
+extracted/
+*.ARC
+*.arc
+*.GF
+*.MIS
+*.PW1
+*.PW2
+*.PW3
+PW*.EXE
+
+# --- Ghidra projects (they embed the original binaries) ---
+*.gpr
+*.rep/
+*.lock
+*.lock~
+
+# --- Build output ---
+build/
+out/
+bin/
+*.o
+*.obj
+*.exe
+*.pdb
+*.ilk
+*.n64
+*.z64
+*.out
+
+# --- Python ---
+__pycache__/
+*.pyc
+.venv/
+
+# --- Editors / OS ---
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+Thumbs.db
+desktop.ini
+.DS_Store
