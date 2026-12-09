@@ -13,6 +13,7 @@ add_library(pwcore STATIC
     src/core/pw_world.c
     src/core/pw_player.c
     src/core/pw_items.c
+    src/core/pw_platforms.c
     src/core/pw_play.c
     src/core/pw_viewer.c
     src/core/pw_main.c

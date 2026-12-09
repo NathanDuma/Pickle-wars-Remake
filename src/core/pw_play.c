@@ -9,8 +9,9 @@
  *
  * Implemented so far: player movement, camera, animated cells, SaladShooters,
  * pickups, carrots, keys and doors, hazards, warps, score popups, the exit rule,
+ * moving platforms and their red buttons,
  * falling off the map, continuous level order (PW1 -> PW2 -> PW3).
- * Not yet: monsters, throwing, moving platforms/switches, HUD numbers and
+ * Not yet: monsters, throwing, breakable spheres, HUD numbers and
  * message boxes (messages go to the window title for now), sound, menus.
  */
 #include <string.h>
@@ -18,6 +19,7 @@
 #include "pw_world.h"
 #include "pw_player.h"
 #include "pw_items.h"
+#include "pw_platforms.h"
 #include "pw_bytes.h"
 #include "../platform/platform.h"
 
@@ -27,6 +29,7 @@ static pw_u8     s_fb[PW_SCREEN_W * PW_SCREEN_H];
 static pw_world  s_world;
 static pw_player s_player;
 static pw_items  s_items;
+static pw_platforms s_plat;
 static int       s_page;         /* DS:6DA4 / 911E: flips every frame (popup flash, hit blink) */
 static pw_bool   s_enter_flag;   /* key table DS:92E4+1Ch (Enter), with typematic repeat */
 static int       s_enter_held;   /* frames Enter has been held */
@@ -53,6 +56,7 @@ static void start_level(int index)
     }
     pw_player_spawn(&s_player, &s_world.lv);
     pw_items_start_level(&s_items, &s_world.lv);
+    pw_platforms_start_level(&s_plat, &s_world.lv);
     s_anim_ctr = 0;
     s_need_caption = PW_TRUE;
 }
@@ -141,6 +145,8 @@ static void game_frame(void)
     in.look_up = (s_buttons & PW_BTN_LOOK_UP) != 0;
     in.look_down = (s_buttons & PW_BTN_LOOK_DOWN) != 0;
 
+    /* image 0xBE00: move platforms (every 2nd frame), then the player */
+    pw_platforms_move(&s_plat, &s_world.lv, &s_player);
     pw_player_update(&s_player, &s_world.lv, &in, &ev);
     for (i = 0; i < ev.num_sfx; i++) {
         Platform_PlaySFX(ev.sfx[i]);
@@ -160,7 +166,7 @@ static void game_frame(void)
     }
 
     /* image 0xC4CD: touch_cells() */
-    pw_items_touch(&s_items, &s_world.lv, &s_player, &s_enter_flag);
+    pw_items_touch(&s_items, &s_world.lv, &s_player, &s_enter_flag, &s_plat, s_anim_ctr);
     for (i = 0; i < s_items.num_sfx; i++) {
         Platform_PlaySFX(s_items.sfx[i]);
     }

@@ -10,6 +10,7 @@
 #include "pw_types.h"
 #include "pw_level.h"
 #include "pw_player.h"
+#include "pw_platforms.h"
 
 /* Messages the original shows in a box (ids it passes to 0x1B3:0x0F) */
 #define PW_MSG_NONE          0
@@ -54,7 +55,9 @@ void pw_items_new_game(pw_items *it);
 void pw_items_start_level(pw_items *it, const pw_level *lv);
 
 /* touch_cells(): call once per frame after the player update.
- * enter = Enter key flag (consumed when used, like the original's key table). */
-void pw_items_touch(pw_items *it, pw_level *lv, pw_player *p, pw_bool *enter);
+ * enter = Enter key flag (consumed when used, like the original's key table).
+ * pf/anim_ctr are needed for the red buttons (grid value 9). */
+void pw_items_touch(pw_items *it, pw_level *lv, pw_player *p, pw_bool *enter,
+                    pw_platforms *pf, int anim_ctr);
 
 #endif /* PW_ITEMS_H */

@@ -21,8 +21,8 @@ Double-click **`run.bat`** to build and start, or from PowerShell:
 ```
 If PowerShell refuses to run scripts, use `run.bat`, or `powershell -ExecutionPolicy Bypass -File .\build.ps1`.
 `pickle.exe` starts the **game** (Phase 4 in progress): you can walk, jump, climb ladders and ramps with the original controls
-(arrows move, Ctrl or Up jump, PgUp/PgDn look, Enter for doors/warps/the exit; Esc quits). SaladShooters, food, carrots, keys, doors, warps and
-hazards work; the window title shows carrots, score and SaladShooters until the HUD font is ported. Monsters and throwing aren't ported yet.
+(arrows move, Ctrl or Up jump, PgUp/PgDn look, Enter for doors/warps/the exit; Esc quits). SaladShooters, food, carrots, keys, doors, warps,
+hazards, red buttons and moving platforms work; the window title shows carrots, score and SaladShooters until the HUD font is ported. Monsters and throwing aren't ported yet.
 
 `pickle.exe --viewer` (or `run.bat -Viewer`) starts the **level viewer**: arrows scroll, PgUp/PgDn change level, Enter switches to the
 screen browser (Left/Right screen, Up/Down palette).

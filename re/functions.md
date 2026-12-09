@@ -16,7 +16,7 @@ functions that start with `enter` are inside their neighbour's listing).
 | `0x01E91` | `do_warp` | Moves the player to a warp's destination (warp table DS:6B7E/6B92/6BA8/6BBC) | — |
 | `0x02668` | `rle_read(src, dst, max)` | Level RLE block decoder | `pw_level.c rd_rle` |
 | `0x028BD` | `load_level()` | Reads `pw1.S<n>`, parses all tables, layers, collision grid, sets camera & start | `pw_level.c`, `pw_player_spawn` |
-| `0x02062` | `level_postprocess` | Stamps platform tiles into layer 0, sets layer-2 attributes | — |
+| `0x02062` | `move_platforms()` | Every frame (works every 2nd): moves active H/V platforms, carries the rider, stamps tiles + collision | `pw_platforms_move` |
 | `0x03693` | `level_start` | Player cell position from screen position, resets the tick counter | `pw_player_spawn` |
 | `0x042A2` | `alloc_level_buffers` | Allocates every level buffer (sizes are a good guide to table sizes) | `pw_arena` |
 | `0x04F40` | `init_defaults` | Sets speed `DS:6E0A = 8`, … | `DEFAULT_SPEED` |
@@ -34,6 +34,7 @@ functions that start with `enter` are inside their neighbour's listing).
 | `0x0DDEA` | `draw_carrots` | HUD carrot number (box x 30–62, text at 32,173) | — |
 | `0x0DE34` | `key_or_door(col,row)` | Keys (odd) / doors (even) by colour, door opening animation | `key_or_door` |
 | `0x0E0F3` | `play_sfx(id)` | Sound effect. Ids seen: 2 footstep, 3 jump, 15 head bump, 18 fall death | `Platform_PlaySFX` |
+| `0x0E1B8` | `anim_remove(idx, limit)` | Removes an animated-cell entry, renumbers window-alien indices | `anim_remove` |
 | `0x0E216` | `keyboard_isr` | INT 9: key table `DS:92E4[scancode]`, action flags (below) | `Platform_GetInput` |
 
 ## Variables

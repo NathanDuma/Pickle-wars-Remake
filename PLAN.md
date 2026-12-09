@@ -138,7 +138,8 @@ Each phase lists what has to be true for it to count as done. Tick off in this f
 - [x] SaladShooters (collect) + exit requirement, pickups, carrots, keys + doors, hazards, warps, score + popups (`pw_items.c`)
 - [ ] Throwing vegetables (`0xC566`), warp palette flash
 - [ ] Door opening animation: original slides down over 5 steps with a redraw + 20 ms pause each (`0xE0AF`) and a sound; ours opens instantly (user noticed)
-- [ ] Monsters (table + AI), red-button switches (grid 9) + moving platforms, trucks, drips, breakable spheres
+- [x] Red-button switches (grid 9) + moving platforms (`pw_platforms.c`)
+- [ ] Monsters (table + AI), trucks, drips, breakable spheres
 - [ ] HUD numbers (carrots, score, ammo) + level title + message boxes: needs the font (`FT0`). Window title shows them for now
 - [ ] Death sequence / lives (now: restart the level with 5 carrots)
 - [ ] Sounds, menu, save/load, high scores

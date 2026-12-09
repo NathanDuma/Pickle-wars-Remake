@@ -395,3 +395,30 @@ Special collision-grid values (all unique per level; their counts match the leve
   A 600-frame random-input run under AddressSanitizer + UBSan was clean.
 - **User check (Windows):** keys/doors/pickups all work and look right. Difference noticed: in the original the **door slides down slowly with a sound effect**;
   ours opens instantly (we apply the 5 animation steps at once; the original redraws and pauses 20 ms between steps at 0xE0AF and plays sound 13). Logged in PLAN, fix later.
+
+---
+
+## 2026-12-09: Phase 4 step 2a, red buttons and moving platforms
+
+### Platform mover: `move_platforms()` at image 0x2062
+(Earlier I labelled this "level post-processing". It's actually called every frame from the main loop at 0xBE00, before the player update.)
+- Does work **every 2nd frame** (counter `DS:6B6C`). Clears `DS:8F52` (squeeze) every frame and `DS:8E84` (frame lock) on move frames.
+- Records as loaded (image 0x2DB7 / 0x2E8D):
+  - hplat: `min_x(=x) y max_x button_x button_y active` → `6BD0/84DA, 84F2, 6BE4, 8E5A, 8E70, 8E9C`; row base `6DB4 = y·2·maxx/4`
+  - vplat: `x min_y(=y) max_y button_x button_y active` → `86CA, 6C0E/86FC, 6CB0, 8E88, 8F28, 8F3E`
+- **Riding** = player foot row == platform y+1 and x−2 ≤ player x < x+7. A riding player is carried left/right (hplat) or up (vplat). Riding an hplat sets the squeeze flag; riding a vplat sets the frame lock.
+- Each move: clear the collision row (y+1, 7 columns), set the covered map cells back to backdrop, step one cell, write the collision row (value **1**) and stamp the tiles again.
+- **Direction state machines**: hplat `dir` −1/0/1/2 (0 left, 1 right, −1/2 = one-step pause after reversing; the pause step moves without carrying the player);
+  vplat `dir` −2..3 (0 up, 1 down, two-step pauses at both ends; only moving up carries the player, going down they just fall onto it).
+- **Tiles depend on parity** (moves are 8 px, map tiles 16 px): hplat odd `1B,00,00,1D` / even `14,00,01,15` (modes 3,2,2,3);
+  vplat odd as hplat odd / even two rows `28,29,29,2A` over `2B,2C,2C,2D` (all mode 3).
+  Quirk kept: the hplat stamps tiles at the cell computed **before** the move; the vplat after.
+
+### Red buttons (touch_cells, image 0xB14E)
+- Grid value **9** + Enter (Enter is consumed even if nothing matches). Finds the first hplat (then vplat) whose button cell matches (x±1, same row) and toggles `active`, sound 9.
+- While active, the button's map cell `(by/2)·maxx + (bx+1)/2` joins the animated-cell list (tiles `0x14..0x17`, in sync with the global counter); deactivating removes it (`f_0E1B8`) and resets the tile to 0x14.
+  Original quirk kept: removing an entry renumbers the window aliens' anim indices but not the other platforms'.
+
+### Test
+- Harness: PW1.S0 has 1 hplat (x 92..164, row 88) and 2 vplats. Toggling the hplat's button and running the mover shows the plank sliding right with the backdrop restored behind it
+  (`extracted/phase4_platform.png`). Strict C89 build clean.

@@ -6,7 +6,7 @@
  *   0x20..0x2F  keys (odd) and doors (even), colour = (value-0x20)/2,
  *               anywhere in columns x-2..x+4 of row y-2
  *   6           hazard (costs a carrot)
- *   9           red button + Enter: starts a moving platform (TODO, step 2)
+ *   9           red button + Enter: toggles a moving platform (pw_platforms.c)
  *   0x30..0x3F  SaladShooter n = value-0x30 (replacement group 0)
  *   0x60..0xFF  pickup n = value-0x60 (replacement group 3)
  * Image offsets in comments refer to the unpacked PW1.EXE.
@@ -235,7 +235,8 @@ static void warp(pw_level *lv, pw_player *p, int n)
     p->scr_y = (pw_s16)((p->cell_y - p->cam_y) * 8 + 19);
 }
 
-void pw_items_touch(pw_items *it, pw_level *lv, pw_player *p, pw_bool *enter)
+void pw_items_touch(pw_items *it, pw_level *lv, pw_player *p, pw_bool *enter,
+                    pw_platforms *pf, int anim_ctr)
 {
     int row;
     int col;
@@ -287,7 +288,13 @@ void pw_items_touch(pw_items *it, pw_level *lv, pw_player *p, pw_bool *enter)
                     }
                     it->invuln = (it->difficulty != 0) ? 10 : 20;
                 }
-                /* 9 = red button (moving platforms): TODO step 2 */
+                if (v == 9 && *enter) {
+                    /* image 0xB14E: red button: Enter is consumed even if no platform matches */
+                    *enter = PW_FALSE;
+                    if (pw_platforms_button(pf, lv, col, r, anim_ctr)) {
+                        sfx(it, PW_SFX_SHOOTER);        /* sound 9 */
+                    }
+                }
                 continue;
             }
             switch (v >> 4) {
