@@ -17,6 +17,14 @@ Pack format v1 (all little-endian):
 Names are "<source archive>/<entry name>", so assets with the same entry
 name in PW1.* and PW.* stay separate (they can differ, see JOURNAL).
 
+Converted assets added by this builder (so the engine never runs x86 code):
+  "<arc>/<set>.CT" for every compiled tile set (PW1.T10, PW.T3, PW1.10 ...):
+      u16 count
+      per tile: u16 width, u16 height   (0,0 = empty slot)
+                width*height bytes colour index
+                width*height bytes mask (1 = drawn, 0 = transparent)
+      Pixels are relative to the tile's draw origin (top-left = DI on entry).
+
 Usage: build_pak.py GAME_DIR [OUT_FILE]      (default OUT_FILE: data/pw.pak)
 """
 import os
@@ -25,6 +33,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from pwarc import entries  # noqa: E402
+import re  # noqa: E402
+import tiles2png  # noqa: E402
 
 ARCHIVES = ['PW1.ARC', 'PW1.GF', 'PW1.MIS', 'PW.ARC', 'PW.GF', 'PW.MIS']
 NAME_LEN = 32
@@ -35,6 +45,33 @@ def find_file(game_dir, name):
         if f.upper() == name:
             return os.path.join(game_dir, f)
     return None
+
+
+def convert_compiled(data):
+    """Run every compiled tile once and store it as a plain bitmap + mask."""
+    n = struct.unpack_from('<H', data, 0)[0]
+    sizes = struct.unpack_from('<%dH' % n, data, 2)
+    pos = 2 + 2 * n
+    out = bytearray(struct.pack('<H', n))
+    for sz in sizes:
+        if sz == 0:
+            out += struct.pack('<HH', 0, 0)
+            continue
+        planes, _ = tiles2png.run_tile(data[pos:pos + sz])
+        pos += sz
+        px = tiles2png.planes_to_pixels(planes)
+        if not px:                      # code that draws nothing
+            out += struct.pack('<HH', 0, 0)
+            continue
+        w = max(x for x, _ in px) + 1
+        h = max(y for _, y in px) + 1
+        colour = bytearray(w * h)
+        mask = bytearray(w * h)
+        for (x, y), v in px.items():
+            colour[y * w + x] = v
+            mask[y * w + x] = 1
+        out += struct.pack('<HH', w, h) + colour + mask
+    return bytes(out)
 
 
 def main():
@@ -60,6 +97,8 @@ def main():
             if len(full) >= NAME_LEN:
                 raise ValueError('name too long: ' + full)
             items.append((full, body))
+            if arc.endswith('.ARC') and re.search(r'\.(T\d+|1[0-2])$', name):
+                items.append((full + '.CT', convert_compiled(body)))
 
     header_size = 12 + len(items) * (NAME_LEN + 8)
     offset = header_size

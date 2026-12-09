@@ -8,7 +8,14 @@ add_library(pwcore STATIC
     src/core/pw_bytes.c
     src/core/pw_arena.c
     src/core/pw_spr.c
+    src/core/pw_level.c
+    src/core/pw_gfx.c
+    src/core/pw_world.c
+    src/core/pw_player.c
+    src/core/pw_items.c
+    src/core/pw_play.c
     src/core/pw_viewer.c
+    src/core/pw_main.c
 )
 target_include_directories(pwcore PUBLIC src/core)
 set_target_properties(pwcore PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)

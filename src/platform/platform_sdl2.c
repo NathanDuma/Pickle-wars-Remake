@@ -1,7 +1,7 @@
 /*
  * platform_sdl2.c - Windows / macOS / Linux platform layer (SDL2).
  *
- * Usage: pickle [path/to/pw.pak]
+ * Usage: pickle [--viewer] [path/to/pw.pak]
  * Default pack locations tried: data/pw.pak, then next to / above the exe.
  */
 #define SDL_MAIN_HANDLED
@@ -34,8 +34,8 @@ int Platform_TicksDue(void)
     s_tick_accum += dt * PW_TICK_HZ;
     n = (int)s_tick_accum;
     s_tick_accum -= n;
-    if (n > 5) {          /* don't spiral after a stall (window drag, breakpoint) */
-        n = 5;
+    if (n > 60) {         /* don't spiral after a stall (window drag, breakpoint) */
+        n = 60;
     }
     return n;
 }
@@ -154,15 +154,15 @@ pw_u32 Platform_SaveRead(int slot, void *buf, pw_u32 max_len)
 
 /* ------------------------------------------------------------------ main */
 
-static pw_bool open_pak(int argc, char **argv)
+static pw_bool open_pak(const char *given)
 {
     char path[1024];
     char *base;
     const char *tries[3];
     int i;
 
-    if (argc > 1) {
-        return pak_open_file(argv[1]);
+    if (given != NULL) {
+        return pak_open_file(given);
     }
     tries[0] = "data/pw.pak";
     tries[1] = "../data/pw.pak";
@@ -195,9 +195,19 @@ static pw_bool open_pak(int argc, char **argv)
 int main(int argc, char **argv)
 {
     int ticks;
+    int i;
+    const char *pak;
 
     SDL_SetMainReady();
-    if (!open_pak(argc, argv)) {
+    pak = NULL;
+    for (i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--viewer") == 0) {
+            pw_game_set_mode(PW_MODE_VIEWER);
+        } else {
+            pak = argv[i];
+        }
+    }
+    if (!open_pak(pak)) {
         return 1;
     }
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) != 0) {

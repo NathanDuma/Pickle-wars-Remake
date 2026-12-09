@@ -8,6 +8,7 @@ Personal reverse-engineering project. **No original game data is included.** The
 
 - Plan and architecture: [`PLAN.md`](PLAN.md)
 - Work log and findings: [`JOURNAL.md`](JOURNAL.md)
+- Map of the original code: [`re/functions.md`](re/functions.md)
 
 ## Build and run (Windows, MSYS2 UCRT64 + SDL2)
 
@@ -19,8 +20,16 @@ Double-click **`run.bat`** to build and start, or from PowerShell:
 .\build.ps1 -Pak      # rebuild data\pw.pak
 ```
 If PowerShell refuses to run scripts, use `run.bat`, or `powershell -ExecutionPolicy Bypass -File .\build.ps1`.
-Right now `pickle.exe` is an **asset viewer**: Left/Right = previous/next screen, Up/Down = previous/next palette, Esc = quit.
-The window title shows which screen and palette you're looking at.
+`pickle.exe` starts the **game** (Phase 4 in progress): you can walk, jump, climb ladders and ramps with the original controls
+(arrows move, Ctrl or Up jump, PgUp/PgDn look, Enter for doors/warps/the exit; Esc quits). SaladShooters, food, carrots, keys, doors, warps and
+hazards work; the window title shows carrots, score and SaladShooters until the HUD font is ported. Monsters and throwing aren't ported yet.
+
+`pickle.exe --viewer` (or `run.bat -Viewer`) starts the **level viewer**: arrows scroll, PgUp/PgDn change level, Enter switches to the
+screen browser (Left/Right screen, Up/Down palette).
+
+The window title shows what you're looking at. `build.ps1` rebuilds `data\pw.pak` automatically when the tools change.
+
+Building only needs Python. The PNG export tools (`spr2png`, `tiles2png`, `render_level`) also need `pip install pillow`.
 
 `build\pickle_headless.exe data\pw.pak outdir ".R.R.D"` runs the same core without a window and writes every frame as a `.ppm` (for tests).
 
@@ -32,6 +41,7 @@ The window title shows which screen and palette you're looking at.
 | `tools/tiles2png.py` | Extracts the compiled-sprite tile and animation sets (`.T*`, `.10`–`.12`) to PNG + JSON |
 | `tools/level.py` | Parses a level file (`PW1.S0` …) into header, object tables, tile layers, collision grid |
 | `tools/render_level.py` | Renders a whole level to PNG from the extracted data |
+| `tools/funcmap.py` | Splits the unpacked EXE into functions and lists the globals/calls of each (static analysis) |
 | `tools/build_pak.py` | Packs all game archives into `data/pw.pak`, the only file the engine reads |
 | `tools/spr2png.py` | Converts `.SPR` screens (sprite sheets, backdrops) to PNG with a given palette |
 

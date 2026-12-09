@@ -105,8 +105,8 @@ Each phase lists what has to be true for it to count as done. Tick off in this f
 - [x] Level (`.S*`) decoder (`tools/level.py`, mirrors `load_level()` at image 0x28BD) + full-level renderer (`tools/render_level.py`). All 42 levels parse.
 - [ ] Meaning of object record fields, layer 2 attributes, collision grid values (from the code that uses them)
 - [x] Gameplay palette confirmed = P5 (DOSBox-X screenshot)
-- [ ] Which layer-0 tile indices are editor markers (not drawn in-game)
-- [ ] Exact playfield viewport rectangle inside `STATIC.SPR`
+- [x] ~~Editor marker tiles~~: disproved; the game patches tile-page cells instead (see Phase 3)
+- [x] Playfield viewport = (12,21) 296x135 inside `STATIC.SPR`
 - [ ] XMIDI → standard MIDI; PCM SFX → WAV
 - [ ] `.C*` overlay loader understood (header, relocations, how they're called)
 - [ ] Save/high-score/config formats (`SAVE10.PW1` is 37 bytes: 20-char name + state)
@@ -125,11 +125,23 @@ Each phase lists what has to be true for it to count as done. Tick off in this f
 **Done when:** `pickle.exe` opens, shows decoded original graphics, reads keys, runs at the original tick rate.
 
 ### Phase 3: Static level viewer
-- [ ] Draw level 0 (tiles + parallax backgrounds) with camera scrolling via arrow keys
+- [x] Draw any level (backdrop + BACK tiles + compiled object tiles) inside the HUD frame, camera scrolling, level switching
+- [x] ~~Tile-page patching~~ → real cause: per-cell draw modes (layer 2 nibbles) + compiled-tile cells; exact backdrop parallax ported (image 0xB3CE / 0xAE9F)
+- [x] Runtime objects: doors/keys/items via replacement tables (Phase 4 step 1); animated cells; breakable spheres still TODO
 
 **Done when:** scrolling through PW1 level 0 looks identical to DOSBox-X.
 
-### Phase 4: Gameplay port (Ghidra-driven, function by function)
+### Phase 4: Gameplay port (function by function, see `re/functions.md`)
+- [x] Main loop located (`f_0AE7C`), keyboard ISR, timing (120.03 Hz timer, speed 8 → ~15 fps)
+- [x] Player movement: walk, jump, ladders, ramps, walls, falling, idle animation (`pw_player.c`)
+- [x] Camera follow + look offset, animated cells, player sprite, exit detection, death by falling
+- [x] SaladShooters (collect) + exit requirement, pickups, carrots, keys + doors, hazards, warps, score + popups (`pw_items.c`)
+- [ ] Throwing vegetables (`0xC566`), warp palette flash
+- [ ] Door opening animation: original slides down over 5 steps with a redraw + 20 ms pause each (`0xE0AF`) and a sound; ours opens instantly (user noticed)
+- [ ] Monsters (table + AI), red-button switches (grid 9) + moving platforms, trucks, drips, breakable spheres
+- [ ] HUD numbers (carrots, score, ammo) + level title + message boxes: needs the font (`FT0`). Window title shows them for now
+- [ ] Death sequence / lives (now: restart the level with 5 carrots)
+- [ ] Sounds, menu, save/load, high scores
 Order: game loop and tick → player movement/physics → collision → camera → weapons/projectiles → pickups (SaladShooters, keys, doors) → enemies (one type at a time) → platforms (H/V), trucks, drips, warps, breakables → HUD → level exit / progression → menus, help, high scores, save/load.
 - Every ported function gets a comment block: original address (segment:offset), original name if known, notes on quirks preserved.
 
@@ -181,7 +193,7 @@ The asset builder writes one table per episode. Core code never hard-codes "PW1"
 |---|----------|---------------|
 | Q1 | `.SPR` compression format | Ghidra: find the sprite loader (xref `.spr` string) |
 | Q2 | ~~Level file layout~~ | **Solved**: see JOURNAL 2026-12-09 |
-| Q3 | Game tick rate (PIT reprogramming?) | Ghidra: look for `out 0x40/0x43` and INT 8 hook |
+| Q3 | ~~Game tick rate~~ | **Solved**: 120.03 Hz timer, frame every 8 ticks (~15 fps) |
 | Q4 | How `.C*` overlays are loaded and called | Ghidra: find where `.MIS` `C` entries are read and far-called |
 | Q5 | SFX sample rate | DIGPAK call parameters in Ghidra |
 | Q6 | What carries over between episodes | Play-test + D2 design decision |

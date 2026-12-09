@@ -223,3 +223,175 @@ Log of work done and findings. Newest entries at the bottom. Each entry has: wha
   but the backdrop (trees) in the real game. Those tiles come from the lower part of `BACK2.SPR` (aliens, "RP"/"WA" signs).
   They probably mark spawn points. Which index range is skipped must come from the tile-drawing code (TODO).
 - Player sprite in the screenshot = the `PW1.10` character (grey shirt), confirming that set is the player.
+
+---
+
+## 2026-12-09: Phase 3, level viewer in the engine
+
+### Done
+- `src/core/pw_level.c`: C89 port of `load_level()` + `rle_read()` (all tables, 3 layers, collision grid).
+- `src/core/pw_gfx.c`: clipped blits: 16x16 cells from a 320x200 page, masked compiled tiles, wrapped backdrop page.
+- `src/core/pw_viewer.c`: LEVEL mode (default; PgUp/PgDn level, arrows scroll, Enter screen browser) and SCREEN mode.
+  Levels are listed in play order (PW1.S0…S11, PW2.S0…S14, PW3.S0…S14), with per-episode asset lookup (PW1.* first for episode 1, PW.* for 2/3).
+- `tools/build_pak.py`: compiled tile sets are now converted at build time to plain bitmaps + mask (`<set>.CT`), so the engine (and later the N64) never runs x86 code.
+- `build.ps1` rebuilds the pack automatically when anything in `tools/` is newer than `data/pw.pak`.
+- Tested headless: core passes gcc + clang strict C89; the PW1.S0 start view matches the DOSBox-X screenshot layout (HUD, walls, beams, door, arch tops).
+
+### Findings
+- **Playfield viewport = x 12..307, y 21..155 (296x135)** inside `STATIC.SPR` (measured: the colour-0 window at columns 250/300 spans rows 21–155).
+  The rest of `STATIC.SPR`'s black area holds spare art (speech bubble, icons) used elsewhere.
+- **BACK tiles are fully opaque**: colour 0 never appears in BACK2, and 255 only fills unused parts of the sheet. Empty cells (255 in layer 0) show the backdrop.
+- **Layer 2 low nibble looks like a draw/collision mode**: 1 where the backdrop shows through (layer 0 = 255), 2 for solid background tiles, 3 at edges/overlays.
+  The level post-processing at image `0x2284`–`0x2330` writes platform tiles into layer 0 and keeps layer 2's high nibble (`and al,0F0h; add al,2/3`).
+- Comparing with the screenshot **disproved the "marker tile" idea**. The tiles that differ are **92/111/112** (arch side brackets in-game; "RP" signs, purple shapes and a ladder in `BACK2.SPR`).
+  So the game must **patch cells of the tile page after loading** (or draw those indices from another source). To find: code that writes into the BACK page buffer.
+- **Backdrop parallax rate/offset unknown**: through the arches the game shows the trees part of `DROP12`, the viewer (rate 1/4, provisional) shows houses.
+
+### Next
+- Find the tile-page patching and the parallax rate in the code (needed for pixel-exact backgrounds).
+- Phase 4 starts with the player: sprite set `PW1.10`, movement, gravity, collisions against the grid.
+- **Fix (user report):** `build_pak.py` failed on Windows with `No module named 'PIL'`, because it imports `tiles2png`, which imported Pillow at the top.
+  Pillow is now imported only inside `tiles2png.main()` (PNG output). Building the pack needs nothing but Python; checked by blocking Pillow and comparing the pack byte-for-byte.
+  The PNG tools (`spr2png`, `tiles2png`, `render_level`) still need `pip install pillow`.
+
+### User check of the level viewer (Windows build)
+- Background and front layers look right. Things that look off: **purple enemies garbled**, **doors show only the keyhole and part of the frame**, **no keys visible**.
+- None of these are static-layer data; all are runtime objects:
+  - Switches and breaks are **cell indices** (`y*maxx + x`): PW1.S0 switches `402, 403, 5579, 5580`; breaks `5489, 5589 … 5025` (vertical/horizontal runs of spheres).
+  - The 4 "bonus" groups are **(tile value, attribute) pairs**: PW1.S0 group 0 = 12 × `(255, 1)` (= "becomes empty + see-through", e.g. what a door cell turns into when opened),
+    group 3 = 59 pairs like `(120, 2)` (solid floor tile). These are probably the tiles to write when something opens or breaks, so doors and blocks are stamped in and out at runtime.
+    Rename `bonus` → `replacements` once confirmed in the code that uses DS:84A2/86E6.
+  - Purple window aliens: fragments in the BACK page that the game animates by patching cells (same mechanism as the arch brackets).
+  - Keys live in the T10 object set, but they're placed by the game, not in layer 1.
+- → All handled in Phase 4 (objects). Not bugs in the format decoding.
+
+---
+
+## 2026-12-09: Phase 4 (part 1), player movement, camera, timing
+
+### How the main loop was found
+- Wrote `tools/funcmap.py`: splits the image into 359 functions at `push bp; mov bp,sp`, disassembles each with ndisasm,
+  and lists the DS globals each one reads/writes plus its calls → `re/functions.md` documents the important ones.
+- Keyboard: the only `in al,60h` is the **INT 9 handler at 0xE216**. It keeps a key table at `DS:92E4[scancode]` and sets action flags
+  through a 20-entry scancode table + jump table: **jump `3E46`** (Ctrl, Up), **left `3E48`**, **right `3E4A`**, **down `3E50`**, **fire `3E56`** (Alt, Space),
+  Esc `3E4E`, Q `3E4C`, H/F1–F10 `3E54`. Redefined keys are compared first (`92E3`, `93E4..93E7`).
+- The only function reading left/right is **`f_0AE7C` = main_loop** (10 KB). Loop head `0xBC65`, back-jump at `0xC55F`.
+
+### Timing (PLAN Q3 solved)
+- `f_0198D(divisor)` reprograms PIT channel 0; it's called with **0x26D5 → 1193182/9941 = 120.03 Hz**. The ISR (`0x1A39`) increments `DS:00A8`.
+- Each frame, the draw routine waits until `DS:00A8 >= DS:6E0A` (speed, **default 8**, set in `f_04F40`), then resets it → **~15 game frames/s**.
+  `+`/`-` (key table) change the speed. Optional vertical-retrace wait when `DS:3D48` is set.
+
+### Player logic (0xBE00..0xC4C3), ported line by line to `src/core/pw_player.c`
+- **Movement is cell-based**: every move is ±8 px on screen and ±1 cell (`DS:6DA6` x, `DS:6DA8` y = foot row). No sub-cell physics.
+- Collision grid values: **0 empty, 1 ladder, 2 wall, 3/4 ramps**. The player is 3 cells wide (x..x+2) and 5 tall (y−5..y−1).
+- Ground probe: grid at (x+1, y), else (x+2, y), value 1..4.
+- Jump: while held, up 1 cell/frame for 10 frames (`DS:0428` 0..9), then falls; a wall at y−5 above x..x+2 stops it (sound 15).
+  Ladders: climbing uses frame 9 and flips facing every 2nd step. Down on a ladder climbs down.
+- Walking: 1 cell/frame, walk frames 2..7 (tables `DS:0438`/`044A`), ramps step up/down, walls (2) in rows y−5..y−1 push back.
+- Idle: after 26 idle frames the idle facing toggles; landing frame 10 → stand after 4 frames.
+- Exit: within ±2 cells of (header word 9, word 10+5..+7) + Enter → level done, **if SaladShooters collected ≥ needed** (`86DE` ≥ `84CC`), else a message.
+  → header words 9/10 renamed exit_x/exit_y in docs (code still calls them unknown_9/10).
+- Falling below row 2·maxy−1 = death (sound 18).
+
+### Camera (0xB584..0xB5FC)
+- Moves one cell per frame to keep the player's screen x within 140..148, y within 88+look..112+look. Map drawn with origin (12,20).
+
+### Animated cells (0xB690..0xB6E5)
+- The level's "switches" table (`DS:8720`, count `849C`) is a list of **animated layer-0 cells**: +1 per frame, −3 every 4th → 4-tile loops.
+  This is why the window aliens looked "garbled" in the static viewer. They animate now (game and viewer).
+
+### Player sprite (0xBAA3)
+- Index = frame + 13 if facing left (frame 1 uses the idle facing). Drawn at (screen x, screen y − 44). Sprite set = `PW1.10` (26 routines, far pointers at `DS:6D2C`).
+
+### Spawn
+- Camera = start − (18,10) clamped; screen = (start − cam)·8 + (12, 28); cell = (start_x − 1, start_y + 1) (`load_level` + `f_03693`).
+
+### Engine changes
+- New: `pw_world.c` (shared level/asset loading + drawing), `pw_player.c`, `pw_play.c` (game loop, 120 Hz ticks, speed 8),
+  `pw_main.c` (game by default, `--viewer` for the viewer), `pw_viewer.c` rebuilt on pw_world.
+- `PW_TICK_HZ` = 1193182/9941. Headless runner: one script character = one game frame (8 ticks).
+- Headless test on PW1.S0: the start frame matches the DOSBox-X screenshot (player in front of the door). Walking, camera scrolling,
+  jumping up onto the ledge and falling back all behave (`extracted/phase4_player.png`).
+
+### Not yet ported (next)
+- Monsters, SaladShooter collection/throwing (`0xC566`), keys/doors, switches, platforms, warps (`f_01E91`), carrots/health, score and HUD numbers,
+  sounds, menus, the `+`/`-` speed keys, loop-head extras (E+L+M cheat?), what `0x1B3:0x532` does each frame (called before the player update).
+
+---
+
+## 2026-12-09: Map renderer ported exactly. Fixes the "garbled sprites", arch brackets and parallax
+
+### User report
+- Movement "feels pretty close" to the original. Sprites were off: purple shapes looked fine in one image but garbled in-game.
+
+### Findings: the real map renderer (image 0xB3CE, called from the frame routine at 0xB70A)
+- Draws a **19 x 9 block of 16x16 cells** from tile (cam_x/2, cam_y/2), screen origin (12 − 8·(cam_x&1), 20 − 8·(cam_y&1)).
+- **Draw mode per cell = layer 2 low nibble** (jump table at CS:05D6, CS = 0x0AE7):
+  - `0` draw nothing
+  - `1` **backdrop**: copy 16x16 from the DROP page at **x = (cam_x·4 + screen_x) mod 304**, **y = cam_y·54 / (2·maxy) + screen_y**
+    → horizontal parallax at half the camera speed, and only 54 px of vertical travel over the whole map (PLAN parallax item solved)
+  - `2` background tile: copy from the BACK page at (`DS:6DEE`[v], `DS:6DF2`[v]). The tables are built in `f_042A2` as plain (v mod 20)·16, (v/20)·16 for 240 tiles
+  - `3` backdrop **plus a compiled tile from the T set** (`DS:8746` far-pointer table), index = layer-0 value, drawn with transparency
+- **Layer 1 is a foreground layer**, drawn by a second pass (image 0xAE9F) **after the player** (call at 0xBAE0), so it can hide the player.
+  Mode = **layer 2 high nibble**: `0x20` BACK tile, `0x30` compiled T tile, else nothing.
+- So **the "patched tile page" theory was wrong**. Cells like 92/111/112 are mode 3, where the value indexes the compiled set, not BACK2.
+  The purple "garbled" pieces were BACK2 tiles drawn for cells that should show backdrop + compiled art.
+- Loader (image 0x3090): every **type-7 monster** adds its cell `(y/2)·maxx + x/2` to the animated-cell list (window aliens). Added to `pw_level.c`.
+
+### Spawn note
+- The player spawns 2 cells above the floor and falls for 2 frames (frame 12 → 10 → 0) before standing. That's what the port does, and it's consistent with the original's spawn maths.
+
+### Result
+- Start view of PW1 level 1 after landing now matches the DOSBox-X screenshot (arch brackets, trees through the arches, paint cans, robot, door, player pose and position)
+  → `extracted/compare_PW1_L1.png`. Remaining visible difference: HUD numbers and "Level 1" title (not ported yet).
+
+### Code
+- `pw_world_draw()` rewritten as the original background pass; new `pw_world_draw_front()` (foreground pass) called after the player in the game and viewer.
+
+---
+
+## 2026-12-09: Phase 4 step 1, SaladShooters, pickups, keys, doors, hazards, warps, score
+
+### User feedback
+- Sprites look good now. Can't get past the first door, which is expected: doors weren't ported yet. Enemies aren't ported either.
+
+### touch_cells() (image 0xAFBD), called every frame after the player update
+Special collision-grid values (all unique per level; their counts match the level's replacement tables):
+| Grid value | Where checked | Meaning | Handler |
+|---|---|---|---|
+| `0x10..0x1F` | (x, y−2) + **Enter** | warp `value−0x10` | `f_01E91` |
+| `0x20..0x2E` | columns x−2..x+4, row y−2 (first match wins) | **key** (odd) / **door** (even), colour = (value−0x20)/2 | `f_0DE34` |
+| `6` | rows y−6..y−1, columns x..x+3 | hazard: sound 18, −1 carrot (difficulty 2: dead), 20 frames blink (10 if difficulty ≠ 0) | inline |
+| `9` | same area + **Enter** | red button: toggles a moving platform (sound 9) | inline (TODO step 2) |
+| `0x2n` | same area | key/door again | `f_0DE34` |
+| `0x3n` | same area | **SaladShooter** n | `f_0DBD6` |
+| `≥ 0x60` | same area | **pickup** n = value−0x60 | `f_0DD2B` |
+
+- **Replacement tables** (the level's "bonus" groups) = what a map cell becomes when its item is taken: layer0 = tile[n], layer2 = mode[n].
+  Group 0 = SaladShooters, group 3 = pickups. Group counts are stored at `DS:84CC+2g`, so **`DS:84CC` (SaladShooters needed for the exit) = group-0 count** (12 in PW1.S0).
+- **SaladShooter**: collected++, +3 vegetables (ammo `DS:0416`) if its tile was 0x27/0xEB, +200 points, sound 9. When all are found: message −3.
+  (Tile 39 = 0x27, which I once took for an "editor marker", is the SaladShooter graphic.)
+- **Pickup**: +100 points, sound 8, and +1 carrot (`DS:048E`, max 999) if the tile was 0x3B/0xEF.
+- **Keys**: 4 colours, count per colour at `DS:3D5C`; the HUD icon is drawn at (0xA0+20·colour, 0xA2) with T tile `DS:9298[colour]`
+  (`58,60,33,5F` for tile set 10, else `3C..3F`). +200 points, sound 7.
+- **Doors**: need a key of the colour (else message −2, once per colour). Opening clears the collision of columns x, x+1, rows y−9..y+1 (sound 13)
+  and strips the door's foreground overlay row by row while tile 0x5D slides down (5 steps with 20 ms redraws; we apply the same steps at once).
+- **Score popup** `f_0DB46(x, y, kind)`: points `DS:03F0` = 100/200/300/1000, popup tile `DS:03C4` = 47/49/68/73 (alternating with the next tile each frame),
+  30 frames rising 1 px per frame, hidden when outside the view. Score is a 32-bit value at `DS:040E`.
+- **Warp** `f_01E91(n)`: warp record = (x1, y1, x2, y2). Standing at end 1 → (x2−2, y2), else → (x1+2, y1); camera re-centred (clamped);
+  screen y uses +19 (spawn uses +20: a 1-px quirk kept as is). 10-frame palette flash not yet ported.
+- New game (`f_05B6A`): 5 carrots, 5 vegetables. `DS:3288` = difficulty (default 0).
+- The exit (0xC4A1) needs `shooters >= needed`, else message −1.
+- Enter is a key-table flag that warps/switches clear; keyboard auto-repeat sets it again while held (the help says to hold Enter near warps).
+  Emulated: set on press, then again every 2nd frame after 4 frames held.
+
+### Engine
+- `src/core/pw_items.c/.h`: port of touch_cells + handlers. `pw_level` now keeps the replacement tables.
+- `pw_play.c`: frame order player → exit → touch_cells → camera/animation; score popup, key icons in the HUD, hit blink.
+  Per-frame state (page flip, popup timer, blink) moved into the game frame, so it runs at 15 Hz like the original, not at the display rate.
+- HUD numbers and message boxes need the original font (`FT0`), not decoded yet. **For now the window title shows carrots, score, SaladShooters x/y and messages.**
+- Tests: a C harness checked a SaladShooter, a pickup, door-without-key → message, key → door opens, warp 0 → far end (all as the disassembly says).
+  A 600-frame random-input run under AddressSanitizer + UBSan was clean.
+- **User check (Windows):** keys/doors/pickups all work and look right. Difference noticed: in the original the **door slides down slowly with a sound effect**;
+  ours opens instantly (we apply the 5 animation steps at once; the original redraws and pauses 20 ms between steps at 0xE0AF and plays sound 13). Logged in PLAN, fix later.

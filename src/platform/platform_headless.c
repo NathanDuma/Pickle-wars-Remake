@@ -3,10 +3,11 @@
  * Feeds a scripted sequence of button states and writes every presented frame
  * as a PPM image, so the core can be tested on any machine (or in CI).
  *
- * Usage: pickle_headless PAK OUTDIR SCRIPT
- *   SCRIPT is a string of characters, one per tick:
+ * Usage: pickle_headless [--viewer] PAK OUTDIR SCRIPT
+ *   SCRIPT is a string of characters, one per GAME FRAME (8 timer ticks):
  *     . = nothing   L/R/U/D = arrows   J = jump   F = fire   E = enter   X = escape
- *   A frame is written after every tick: OUTDIR/frame_0000.ppm ...
+ *     P = PgUp      N = PgDn
+ *   A frame is written after every script step: OUTDIR/frame_0000.ppm ...
  */
 #include <stdio.h>
 #include <string.h>
@@ -72,6 +73,8 @@ static pw_u32 decode(char ch)
     case 'F': return PW_BTN_FIRE;
     case 'E': return PW_BTN_ENTER;
     case 'X': return PW_BTN_ESCAPE;
+    case 'P': return PW_BTN_LOOK_UP;
+    case 'N': return PW_BTN_LOOK_DOWN;
     default:  return 0;
     }
 }
@@ -80,17 +83,24 @@ int main(int argc, char **argv)
 {
     const char *script;
     int i;
+    int t;
     int n;
+    int a;
 
-    if (argc < 4) {
-        fprintf(stderr, "usage: pickle_headless PAK OUTDIR SCRIPT\n");
+    a = 1;
+    if (argc > 1 && strcmp(argv[1], "--viewer") == 0) {
+        pw_game_set_mode(PW_MODE_VIEWER);
+        a = 2;
+    }
+    if (argc < a + 3) {
+        fprintf(stderr, "usage: pickle_headless [--viewer] PAK OUTDIR SCRIPT\n");
         return 2;
     }
-    if (!pak_open_file(argv[1])) {
+    if (!pak_open_file(argv[a])) {
         return 1;
     }
-    s_outdir = argv[2];
-    script = argv[3];
+    s_outdir = argv[a + 1];
+    script = argv[a + 2];
     if (!pw_game_init()) {
         fprintf(stderr, "game init failed\n");
         return 1;
@@ -98,7 +108,9 @@ int main(int argc, char **argv)
     n = (int)strlen(script);
     for (i = 0; i < n && !pw_game_wants_quit(); i++) {
         s_buttons = decode(script[i]);
-        pw_game_tick(Platform_GetInput());
+        for (t = 0; t < 8; t++) {           /* 8 ticks = one game frame at speed 8 */
+            pw_game_tick(Platform_GetInput());
+        }
         pw_game_draw();
     }
     pak_close();

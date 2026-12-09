@@ -6,6 +6,7 @@
   .\build.ps1 -Clean     delete the build folder first (full rebuild)
   .\build.ps1 -Pak       rebuild data\pw.pak from the game files even if it exists
   .\build.ps1 -GameDir "C:\path\to\Pickle_Wars"   use a different game folder
+  .\build.ps1 -Run -Viewer   build, then start the level viewer instead of the game
 
   Needs: MSYS2 UCRT64 gcc + cmake + ninja + SDL2 on PATH, and Python.
 #>
@@ -13,6 +14,7 @@ param(
     [switch]$Run,
     [switch]$Clean,
     [switch]$Pak,
+    [switch]$Viewer,
     [string]$GameDir = "$PSScriptRoot\..\Pickle Wars\Pickle_Wars"
 )
 
@@ -32,7 +34,10 @@ foreach ($tool in @("python", "cmake", "ninja", "gcc")) {
 }
 
 # --- data pack ----------------------------------------------------------------
-if ($Pak -or -not (Test-Path "data\pw.pak")) {
+$pakStale = (Test-Path "data\pw.pak") -and
+    ((Get-ChildItem "tools\*.py" | Measure-Object -Property LastWriteTime -Maximum).Maximum -gt (Get-Item "data\pw.pak").LastWriteTime)
+if ($pakStale) { Write-Host "== Pack tools changed since data\pw.pak was built: rebuilding it" -ForegroundColor Yellow }
+if ($Pak -or $pakStale -or -not (Test-Path "data\pw.pak")) {
     if (-not (Test-Path $GameDir)) {
         Fail "Game folder not found: $GameDir  (pass -GameDir `"C:\path\to\Pickle_Wars`")"
     }
@@ -59,5 +64,6 @@ Write-Host "== Build OK" -ForegroundColor Green
 # --- run --------------------------------------------------------------------------
 if ($Run) {
     Write-Host "== Running build\pickle.exe" -ForegroundColor Cyan
-    & ".\build\pickle.exe" "data\pw.pak"
+    if ($Viewer) { & ".\build\pickle.exe" --viewer "data\pw.pak" }
+    else         { & ".\build\pickle.exe" "data\pw.pak" }
 }

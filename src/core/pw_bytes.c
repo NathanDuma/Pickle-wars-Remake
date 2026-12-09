@@ -38,3 +38,34 @@ void pw_strncpy(char *dst, const char *src, int max)
     }
     dst[i] = '\0';
 }
+
+void pw_strcat(char *dst, const char *src, int max)
+{
+    int len;
+    len = 0;
+    while (len < max && dst[len]) {
+        len++;
+    }
+    pw_strncpy(dst + len, src, max - len);
+}
+
+void pw_strcat_int(char *dst, int value, int max)
+{
+    char tmp[12];
+    int i;
+    int neg;
+    unsigned int v;
+
+    neg = value < 0;
+    v = neg ? (unsigned int)(-value) : (unsigned int)value;
+    i = 11;
+    tmp[i] = '\0';
+    do {
+        tmp[--i] = (char)('0' + v % 10);
+        v /= 10;
+    } while (v > 0 && i > 1);
+    if (neg) {
+        tmp[--i] = '-';
+    }
+    pw_strcat(dst, tmp + i, max);
+}

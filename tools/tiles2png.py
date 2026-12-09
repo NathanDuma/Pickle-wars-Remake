@@ -27,8 +27,6 @@ import os
 import struct
 import sys
 
-from PIL import Image
-
 STRIDE = 80          # bytes per row per plane (320/4)
 ROWS = 400           # generous canvas so tall tiles fit
 
@@ -153,6 +151,7 @@ def load_palette(path):
 
 
 def main():
+    from PIL import Image   # only needed for writing PNGs (pip install pillow)
     tileset, palpath, outdir = sys.argv[1:4]
     data = open(tileset, 'rb').read()
     name = os.path.basename(tileset).split('_', 1)[-1]

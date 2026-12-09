@@ -11,10 +11,11 @@
 #include "../core/pw_types.h"
 
 /* ---- Timing -------------------------------------------------------------
- * The game runs on fixed ticks. PW_TICK_HZ is a placeholder until the
- * original rate is found in the EXE (PLAN.md Q3: PIT / INT 8 setup). */
+ * The original reprograms the PC timer with divisor 0x26D5 (f_0198D):
+ * 1193182 / 9941 = 120.03 Hz. The core gets one pw_game_tick() per timer
+ * tick and runs a game frame every <speed> ticks (default 8 = ~15 fps). */
 #ifndef PW_TICK_HZ
-#define PW_TICK_HZ 70
+#define PW_TICK_HZ (1193182.0 / 9941.0)
 #endif
 
 /* Number of game ticks that should run now (0 if none are due). */
