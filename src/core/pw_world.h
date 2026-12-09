@@ -29,6 +29,7 @@ typedef struct {
     pw_u8      *drop;             /* DROP<n>.SPR decoded */
     pw_ctileset objects;          /* T<n> compiled object tiles */
     pw_ctileset player;           /* PW1.10 / PW.10 player frames */
+    pw_ctileset sprites;          /* PW1.12 / PW.12 monster sprites */
     pw_u8       palette[PW_PALETTE_BYTES];
     pw_bool     ok;
 } pw_world;

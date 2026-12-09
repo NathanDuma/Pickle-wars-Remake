@@ -9,9 +9,10 @@
  *
  * Implemented so far: player movement, camera, animated cells, SaladShooters,
  * pickups, carrots, keys and doors, hazards, warps, score popups, the exit rule,
- * moving platforms and their red buttons,
+ * moving platforms and their red buttons, monsters, throwing vegetables,
+ * breakable spheres, drips, dying (restores the level-start stats),
  * falling off the map, continuous level order (PW1 -> PW2 -> PW3).
- * Not yet: monsters, throwing, breakable spheres, HUD numbers and
+ * Not yet: HUD numbers and
  * message boxes (messages go to the window title for now), sound, menus.
  */
 #include <string.h>
@@ -20,6 +21,7 @@
 #include "pw_player.h"
 #include "pw_items.h"
 #include "pw_platforms.h"
+#include "pw_monsters.h"
 #include "pw_bytes.h"
 #include "../platform/platform.h"
 
@@ -30,6 +32,13 @@ static pw_world  s_world;
 static pw_player s_player;
 static pw_items  s_items;
 static pw_platforms s_plat;
+static pw_monsters s_mon;
+static pw_u32    s_total_ticks;  /* seeds rand() like the original's time-based randomize() */
+static pw_bool   s_fire_flag;    /* DS:3E56, with typematic repeat */
+static int       s_fire_held;
+static pw_s32    s_saved_score;  /* DS:8F60: restored when you die */
+static pw_s16    s_saved_health; /* DS:0492 */
+static pw_s16    s_saved_ammo;   /* DS:8F68 */
 static int       s_page;         /* DS:6DA4 / 911E: flips every frame (popup flash, hit blink) */
 static pw_bool   s_enter_flag;   /* key table DS:92E4+1Ch (Enter), with typematic repeat */
 static int       s_enter_held;   /* frames Enter has been held */
@@ -57,6 +66,11 @@ static void start_level(int index)
     pw_player_spawn(&s_player, &s_world.lv);
     pw_items_start_level(&s_items, &s_world.lv);
     pw_platforms_start_level(&s_plat, &s_world.lv);
+    pw_monsters_start_level(&s_mon, &s_world.lv, s_items.difficulty, s_total_ticks + 1);
+    /* level start (0x34FE): remember score/carrots/ammo for when the player dies */
+    s_saved_score = s_items.score;
+    s_saved_health = s_items.health;
+    s_saved_ammo = s_items.ammo;
     s_anim_ctr = 0;
     s_need_caption = PW_TRUE;
 }
@@ -81,6 +95,7 @@ static void end_of_frame(void)
     int cx;
     int cy;
 
+    pw_monsters_end_frame(&s_mon, s_player.cam_x, s_player.cam_y);
     s_page ^= 1;                                   /* page flip (DS:6DA4) */
 
     /* image 0xBA8F: invulnerability blink */
@@ -114,6 +129,7 @@ static void game_frame(void)
     pw_player_events ev;
     pw_u32 pressed;
     int i;
+    int n0;
 
     pressed = s_buttons & ~s_prev_buttons;
     s_prev_buttons = s_buttons;
@@ -142,6 +158,16 @@ static void game_frame(void)
         s_enter_held = 0;
     }
     in.enter = s_enter_flag;
+    /* fire (Alt/Space): same key-table behaviour as Enter */
+    if (s_buttons & PW_BTN_FIRE) {
+        if (s_fire_held == 0 || (s_fire_held >= 4 && (s_fire_held & 1) == 0)) {
+            s_fire_flag = PW_TRUE;
+        }
+        s_fire_held++;
+    } else {
+        s_fire_flag = PW_FALSE;
+        s_fire_held = 0;
+    }
     in.look_up = (s_buttons & PW_BTN_LOOK_UP) != 0;
     in.look_down = (s_buttons & PW_BTN_LOOK_DOWN) != 0;
 
@@ -170,6 +196,12 @@ static void game_frame(void)
     for (i = 0; i < s_items.num_sfx; i++) {
         Platform_PlaySFX(s_items.sfx[i]);
     }
+    /* image 0xC4D2: monsters, thrown vegetables, drips, breakable spheres */
+    n0 = s_items.num_sfx;
+    pw_monsters_update(&s_mon, &s_world.lv, &s_player, &s_items, &s_fire_flag, s_anim_ctr);
+    for (i = n0; i < s_items.num_sfx; i++) {
+        Platform_PlaySFX(s_items.sfx[i]);
+    }
     if (s_items.message != PW_MSG_NONE) {
         s_message = s_items.message;
         s_message_frames = 60;
@@ -177,8 +209,11 @@ static void game_frame(void)
         s_need_caption = PW_TRUE;
     }
     if (s_items.dead) {
-        /* TODO: the original's death sequence / lives */
-        s_items.health = 5;
+        /* level start (0x36CE): dying restores what you had when the level began
+         * and restarts the level. TODO: the original's death animation. */
+        s_items.score = s_saved_score;
+        s_items.health = s_saved_health;
+        s_items.ammo = s_saved_ammo;
         start_level(s_level);
         return;
     }
@@ -190,6 +225,7 @@ static void game_frame(void)
 
 void pw_play_tick(pw_u32 buttons)
 {
+    s_total_ticks++;
     s_buttons = buttons;
     s_ticks++;
     if (s_ticks >= s_speed) {
@@ -204,6 +240,9 @@ static const char *message_text(int id)
     case PW_MSG_NEED_SHOOTERS: return "You must collect all the SaladShooters before you can pass through this";
     case PW_MSG_NEED_KEY:      return "You need a color-coded key to get through this door.";
     case PW_MSG_ALL_SHOOTERS:  return "Congratulations! You have found all the Salad-Shooters! Now find the exit and press Enter to activate it.";
+    case PW_MSG_TALK:          return "(a creature talks to you - text not ported yet)";
+    case PW_MSG_ALL_SPAWNERS:  return "(all spawners hit: +5000 - message text not ported yet)";
+    case PW_MSG_NO_AMMO:       return "(out of vegetables)";
     default:                   return "";
     }
 }
@@ -269,6 +308,8 @@ void pw_play_draw(void)
     pw_world_draw(&s_world, s_fb, s_player.cam_x, s_player.cam_y);
     if (s_world.ok) {
         view.x = PW_VIEW_X; view.y = PW_VIEW_Y; view.w = PW_VIEW_W; view.h = PW_VIEW_H;
+        pw_monsters_draw(&s_mon, s_fb, &view, &s_world.objects, &s_world.sprites,
+                         s_player.cam_x, s_player.cam_y, s_page);
         spr = pw_player_sprite(&s_player);
         if (spr >= 0 && spr < s_world.player.count && !s_player_hidden) {
             /* image 0xBABD: drawn at (screen x, screen y - 44) */

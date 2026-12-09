@@ -48,6 +48,10 @@ typedef struct {
     pw_bool hud_dirty;
 } pw_items;
 
+/* f_0DB46: kind 0..3 adds 100/200/300/1000 points and starts the popup at
+ * grid (col,row); kind < 0 only moves the popup position. */
+void pw_items_score_popup(pw_items *it, int col, int row, int kind);
+
 /* New game values (f_05B6A: 5 carrots, 5 vegetables) */
 void pw_items_new_game(pw_items *it);
 

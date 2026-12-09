@@ -209,6 +209,7 @@ pw_bool pw_world_load(pw_world *w, int index)
     }
     load_ctiles(&w->objects, idx);
     load_ctiles(&w->player, pw_asset_find2(w->episode == 1 ? "PW1.10.CT" : "PW.10.CT", arc_a, NULL));
+    load_ctiles(&w->sprites, pw_asset_find2(w->episode == 1 ? "PW1.12.CT" : "PW.12.CT", arc_a, NULL));
 
     entry[0] = '\0';
     pw_strcat(entry, prefix, sizeof(entry));

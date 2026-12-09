@@ -422,3 +422,59 @@ Special collision-grid values (all unique per level; their counts match the leve
 ### Test
 - Harness: PW1.S0 has 1 hplat (x 92..164, row 88) and 2 vplats. Toggling the hplat's button and running the mover shows the plank sliding right with the backdrop restored behind it
   (`extracted/phase4_platform.png`). Strict C89 build clean.
+
+---
+
+## 2026-12-09 (evening, user away): Phase 4 step 2b, throwing, monsters, drips, breakable spheres
+
+### `update_objects()` = image 0xC566..0xD704 (4.5 KB, called every frame after touch_cells)
+Read end to end, then ported to `src/core/pw_monsters.c`. Order inside one call:
+1. **Fire** (`DS:3E56` flag, cleared when read). Cooldown `DS:3D5A` counts up to 9, a throw needs ≥ 6.
+   With ammo (`DS:0416`): frame 8 (throw pose), ammo −1, first free of **10 shot slots** gets x = player x+3 (−2 facing left), y = player y−5, direction = facing+1. Sound 5.
+   Without ammo: a one-time voice (0x3DDA).
+2. **Drips** (`DS:040C` of them; x / top / bottom): fall 1 cell per frame and loop. They are **never drawn**, and only kill when difficulty ≠ 0.
+3. **Every monster** (table `DS:04BC` entries):
+   - `move_ctr++`. Type-1 "spawners" may start a drop (rand() % 250 == 0, max 6 per level, only near the view).
+   - **Animation timer** (`DS:8394`) 0..23 for all types (types 1/7/8 only while > 0). On wrap: type 1 drops a **type-2 creature**,
+     type 7/8 window aliens go back into their window (7 re-joins the animated-cell list with tile 0xD7+counter).
+   - **Hit test** against the shots (size tables `DS:0494` width / `DS:04A6` height: `4,4,2,4,8,4,6,6,6` / `2,3,2,4,4,3,2,6,6`).
+     Hits (sound 1, state −2): type 0 → **faints** (type 5), type 3 → faints (type 6) for 600/100/50 frames by difficulty,
+     window aliens → empty/defeated window tiles, truck → +300 and a burst, type 1 → when the last one is hit +5000 + message, otherwise −200,
+     type 2 → −200 (you hit the friendly creature). Popup 300 for the faints/windows/truck.
+   - **Movement** (jump table CS:2104), only near the view and every `DS:04BA` frames (8/4/2 by difficulty), or while falling:
+     type 0 flies toward the player (flees for 10 frames after hurting them), with a random step when `rand() % (26 − DS:04B8)` hits 0;
+     type 1/2 drift randomly; type 3 walks toward the player and falls when there's no ground; types 5/6 drop to the ground;
+     type 6 turns back into type 3 when its timer runs out; trucks (type 4) go back and forth between their limits every frame.
+     Walls (grid 2) block all of them.
+   - **Removed** when below the map, or when hit (except the fainted types).
+   - **Touching the player** (per-type reach; window aliens use their phase): costs a carrot (sound 18, one-time voice), 20 frames of blinking,
+     and the monster flees for 10 frames. Types 1/5/6 are harmless. A window alien at phase 0 **wakes up** instead (starts its 24-frame pop-out).
+     Type 2 opens a **speech bubble** (`0x1B3F` = the message-box routine with a monster index) instead of hurting.
+   - Window aliens (types 7/8) are drawn by writing 3x3 tile frames into layer 0 (frame table `DS:060E`, tile tables `DS:06F0..0777` per BACK set).
+4. **Shots** (`f_0D775`): break a **sphere** if one is in the shot's tile or the one above/below (breaks table = map cells;
+   layer-2 high nibble stripped, 2x2 collision cleared, sound 14, burst). Otherwise leave the view → gone; wall → gone with a burst; move 1 cell.
+   Quirk kept: the sphere check uses x/2 *before* the wall test, so a sphere whose wall cell faces you can only be broken from the other side.
+
+### Other findings
+- `rand()` is **Turbo C's LCG** (image 0x2156B): `seed = seed·0x015A4E35 + 1`, returns bits 16..30. The game seeds it from the clock at start
+  (srand(200) in demo mode), so monster randomness can't be replayed against a real session. We use the same generator, seeded from the tick count.
+- Monster sprites for types 0..6 are the **`PW1.12` / `PW.12`** compiled set (67 sprites). Frame table `DS:04BE` (24 frames per type);
+  a monster is a grid of 16x16 sprites: 1–4 columns by width, a 2nd row when height > 3.
+  Shots use T-set tiles 35/36 (alternating), the burst T tiles 16..19.
+- `remove_monster()` (`f_0DAA7`) shifts only 7 of the 10 per-monster arrays (`move_ctr`, `flee`, `falling` stay); kept as is.
+- **Level start** (`f_034D1`) stores score/carrots/ammo; **dying restores them and restarts the level** (`f_03693`). Implemented.
+  The player also **starts facing left** (`DS:84B2 = 1`). Fixed.
+- Difficulty (`f_05B6A`): 0 → monsters every 8th frame, random 1/24; 1 → 4th, 1/16; 2 → 2nd, 1/8. Default difficulty 0 also guarantees ≥ 5 carrots and ≥ 5 ammo.
+
+### Tests
+- Harness: level 1 has 31 monsters (12 spawners, 6 aliens, 6 pickles, 2 creatures, 2 trucks, 3 window aliens); each type renders with its sprites
+  (`extracted/phase4_monsters.png`). Throwing and pickups in the real loop: `extracted/phase4_throwing.png`.
+- Sphere test: from the left the shot stops at the sphere's wall cell (original order); from the right the sphere breaks
+  (entry −1, collision cleared, overlay removed, burst).
+- **All 42 levels × 400 frames** with random input (throwing, jumping, Enter) at all 3 difficulties under AddressSanitizer + UBSan: clean.
+  1500-frame headless run of the real game loop: clean. Strict C89 (gcc + clang, incl. `-Wimplicit-fallthrough`): clean.
+
+### Not done / TODO
+- Digitized voices (`0x266:0x2A32` calls), the speech-bubble text for type 2 and the +5000 message text (need the message/font code).
+- The type-1 drop: when a spawner's timer wraps it adds a type-2 creature; spawners with `aux` < 3 only. `aux` for spawners is never set by the original
+  (whatever was in memory); we use 0.

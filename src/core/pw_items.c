@@ -71,7 +71,7 @@ void pw_items_start_level(pw_items *it, const pw_level *lv)
 }
 
 /* f_0DB46: add points and start the score popup at grid (col,row) */
-static void score_popup(pw_items *it, int col, int row, int kind)
+void pw_items_score_popup(pw_items *it, int col, int row, int kind)
 {
     if (kind >= 0) {
         it->score += k_points[kind];
@@ -102,7 +102,7 @@ static void take_shooter(pw_items *it, pw_level *lv, const pw_player *p, int col
         lv->layer[2][c] = lv->repl_mode[0][n];
     }
     sfx(it, PW_SFX_SHOOTER);
-    score_popup(it, p->cell_x + 1, p->cell_y - 7, 1);
+    pw_items_score_popup(it, p->cell_x + 1, p->cell_y - 7, 1);
     if (it->shooters >= it->shooters_needed) {
         it->message = PW_MSG_ALL_SHOOTERS;
     }
@@ -129,7 +129,7 @@ static void take_pickup(pw_items *it, pw_level *lv, const pw_player *p, int col,
         lv->layer[0][c] = lv->repl_tile[3][n];
     }
     sfx(it, PW_SFX_PICKUP);
-    score_popup(it, p->cell_x + 1, p->cell_y - 7, 0);
+    pw_items_score_popup(it, p->cell_x + 1, p->cell_y - 7, 0);
 }
 
 /* f_0DE34: key (odd) or door (even) */
@@ -153,7 +153,7 @@ static void key_or_door(pw_items *it, pw_level *lv, const pw_player *p, int col,
         *gcell(lv, col, row) = 0;
         lv->layer[2][map_cell(lv, col, row)] = 1;          /* key graphic gone: backdrop */
         sfx(it, PW_SFX_KEY);
-        score_popup(it, p->cell_x + 1, p->cell_y - 7, 1);
+        pw_items_score_popup(it, p->cell_x + 1, p->cell_y - 7, 1);
         return;
     }
     /* door */

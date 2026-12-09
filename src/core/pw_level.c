@@ -114,7 +114,9 @@ pw_bool pw_level_parse(pw_level *lv, const pw_u8 *src, pw_u32 len)
     /* image 0x3090: every type-7 monster (window alien) adds its cell
      * (y/2)*maxx + x/2 to the animated-cell list */
     for (i = 0; i < lv->num_monsters; i++) {
+        lv->monster_anim[i] = -1;
         if (lv->monsters[i][2] == 7 && lv->num_switches < PW_MAX_SWITCHES) {
+            lv->monster_anim[i] = (pw_s16)lv->num_switches;
             lv->switches[lv->num_switches++] =
                 (pw_u16)((lv->monsters[i][1] / 2) * lv->maxx + lv->monsters[i][0] / 2);
         }

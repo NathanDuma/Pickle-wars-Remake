@@ -30,6 +30,7 @@ typedef struct {
 
     /* object tables, raw words as stored (field meanings still TBD) */
     pw_u16 num_monsters;  pw_u16 monsters[PW_MAX_MONSTERS][3];
+    pw_s16 monster_anim[PW_MAX_MONSTERS];   /* type 7: index in the animated-cell list (DS:841A) */
     pw_u16 num_drips;     pw_u16 drips[PW_MAX_SMALL][3];
     pw_u16 num_hplats;    pw_u16 hplats[PW_MAX_SMALL][6];
     pw_u16 num_vplats;    pw_u16 vplats[PW_MAX_SMALL][6];

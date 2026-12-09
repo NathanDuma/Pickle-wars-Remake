@@ -11,6 +11,10 @@ functions that start with `enter` are inside their neighbour's listing).
 
 | Image offset | Name (ours) | What it does | Ported to |
 |---|---|---|---|
+| `0x01B3F` | `message_box(&id)` | id < 0: message by number; id ≥ 0: speech bubble next to monster id | — |
+| `0x034D1` | `level_start_objects` | Saves score/carrots/ammo, fills the live monster table, clears shots/warps/counters | `pw_monsters_start_level` |
+| `0x05B6A` | `apply_difficulty` | Monster pace (DS:04B8/04BA), minimum carrots/ammo | `pw_monsters_start_level` |
+| `0x2155A`/`0x2156B` | `srand` / `rand` (Turbo C) | LCG ×0x015A4E35 +1, bits 16..30 | `rnd` |
 | `0x0198D` | `timer_install(divisor)` | Hooks INT 8, programs PIT channel 0 (mode 2). Called with **0x26D5 → 120.03 Hz** | `PW_TICK_HZ` |
 | `0x01A39` | `timer_isr` | INT 8 handler: `DS:00A8++` (frame tick counter), 32-bit tick count at `DS:00AC`, music sequencing | `pw_play_tick` |
 | `0x01E91` | `do_warp` | Moves the player to a warp's destination (warp table DS:6B7E/6B92/6BA8/6BBC) | — |
@@ -26,7 +30,9 @@ functions that start with `enter` are inside their neighbour's listing).
 | `0x0AE9F` | `draw_foreground` (inside 0xAE7C) | Layer 1 pass after the sprites; mode = layer-2 high nibble (0x20 BACK tile, 0x30 compiled tile) | `pw_world_draw_front` |
 | `0x0AFBD` | `touch_cells` (inside 0xAE7C) | Grid specials around the player: warps, keys/doors, hazards (6), red buttons (9), SaladShooters (0x3n), pickups (≥0x60) | `pw_items_touch` |
 | `0x0B3CE` | `draw_map` (inside 0xAE7C) | 19x9 cells; mode = layer-2 low nibble: 0 none, 1 backdrop (parallax), 2 BACK tile, 3 backdrop + compiled tile | `pw_world_draw` |
-| `0x0C566` | `fire_and_objects` (inside 0xAE7C) | SaladShooter throw (`DS:3E56`), projectiles … | — |
+| `0x0C566` | `update_objects` (inside 0xAE7C) | Fire, drips, every monster: animation timer, spawns, hits, AI, removal, touching the player, window-alien frames | `pw_monsters_update` |
+| `0x0D775` | `update_shots` | Thrown vegetables: breakable spheres, walls, leaving the view, movement | `update_shots` |
+| `0x0DAA7` | `remove_monster(&i)` | Shifts 7 per-monster arrays, count−1, i−1 | `remove_mob` |
 | `0x0DB46` | `score_popup(x,y,kind)` | +points[kind] (100/200/300/1000), 30-frame popup, redraw score box (x 76–143) | `score_popup` |
 | `0x0DBD6` | `take_shooter(col,row)` | SaladShooter: count, +3 ammo on tile 0x27/0xEB, replacement group 0, all-found message | `take_shooter` |
 | `0x0DCDE` | `draw_ammo` | HUD ammo number (box x 270–302, text at 272,173) | — |
@@ -53,6 +59,20 @@ functions that start with `enter` are inside their neighbour's listing).
 | `84CC` + 2g | replacement group counts (g0 = SaladShooters needed) |
 | `86DE`, `86E4` | SaladShooters collected, pickups collected |
 | `9298[4]` | key icon tiles |
+| `030C`, `030E` | spawner drops started, type-1 monsters left |
+| `0426`, `8E44`, `8E6E` | burst effect frame (1..4), x, y |
+| `0494`, `04A6` | monster width / height per type |
+| `04B8`, `04BA` | monster randomness / move period (difficulty) |
+| `04BE` | monster sprite frame table (7 types × 24) |
+| `060E`, `063E` | window-alien frame per phase |
+| `06F0`..`0777` | window-alien 3x3 tile tables per BACK set |
+| `3D5A` | fire cooldown |
+| `6C38`,`6EA4`,`6F20`,`8394`,`841A`,`8506`,`8EB0` | monster type, x, y, timer, aux, fall, state (shifted on removal) |
+| `9198`,`9210`,`9120` | monster move counter, flee timer, falling (not shifted) |
+| `8F54`,`8712`,`8738` | shots: state (1 right, 2 left), x, y (bytes, 10 slots) |
+| `849E`, `0404` | breakable sphere map cells / count |
+| `858A` | far pointers to the monster sprites (PW1.12) |
+| `9288`,`9296`,`929E` | window tiles: empty, lower, defeated |
 | `00A8` | tick counter (timer ISR increments; frame waits for `>= 6E0A`) |
 | `0310` (s8) | camera look offset: PgUp/PgDn ±8 (±32 max); jump 0, falling −16, down/fall +16 |
 | `0428` | jump counter: 0..9 rising one cell per frame, ≥10 falling (capped at 16) |

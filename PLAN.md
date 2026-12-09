@@ -136,12 +136,15 @@ Each phase lists what has to be true for it to count as done. Tick off in this f
 - [x] Player movement: walk, jump, ladders, ramps, walls, falling, idle animation (`pw_player.c`)
 - [x] Camera follow + look offset, animated cells, player sprite, exit detection, death by falling
 - [x] SaladShooters (collect) + exit requirement, pickups, carrots, keys + doors, hazards, warps, score + popups (`pw_items.c`)
-- [ ] Throwing vegetables (`0xC566`), warp palette flash
+- [x] Throwing vegetables (`0xC566`, `0xD775`)
+- [ ] Warp palette flash
 - [ ] Door opening animation: original slides down over 5 steps with a redraw + 20 ms pause each (`0xE0AF`) and a sound; ours opens instantly (user noticed)
 - [x] Red-button switches (grid 9) + moving platforms (`pw_platforms.c`)
-- [ ] Monsters (table + AI), trucks, drips, breakable spheres
+- [x] Monsters (all 9 types: AI, hits, fainting, spawners, window aliens, touching the player), trucks, drips, breakable spheres (`pw_monsters.c`)
+- [ ] Digitized voices, type-2 speech bubble text
 - [ ] HUD numbers (carrots, score, ammo) + level title + message boxes: needs the font (`FT0`). Window title shows them for now
-- [ ] Death sequence / lives (now: restart the level with 5 carrots)
+- [x] Dying restores the level-start score/carrots/ammo and restarts the level (original rule)
+- [ ] Death animation
 - [ ] Sounds, menu, save/load, high scores
 Order: game loop and tick → player movement/physics → collision → camera → weapons/projectiles → pickups (SaladShooters, keys, doors) → enemies (one type at a time) → platforms (H/V), trucks, drips, warps, breakables → HUD → level exit / progression → menus, help, high scores, save/load.
 - Every ported function gets a comment block: original address (segment:offset), original name if known, notes on quirks preserved.

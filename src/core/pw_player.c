@@ -78,7 +78,7 @@ void pw_player_spawn(pw_player *p, const pw_level *lv)
     p->left_step = -1;
     p->idle_ctr = 3;
     p->climb_phase = 0;
-    p->facing_left = 0;
+    p->facing_left = 1;                 /* level start (f_03693): DS:84B2 = 1, facing left */
 }
 
 void pw_player_update(pw_player *p, const pw_level *lv, const pw_player_input *in,
