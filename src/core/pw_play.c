@@ -1960,6 +1960,16 @@ pw_bool pw_play_wants_quit(void)
 
 void pw_play_debug_post(int msg)
 {
+    if (msg <= -500 && msg > -600) {        /* cinematic: -500 - (episode * 20 + n) */
+        s_cq_len = 0;
+        s_cq_pos = 0;
+        s_cq_episode = (-msg - 500) / 20;
+        s_cqe[0] = (signed char)s_cq_episode;
+        s_cq[s_cq_len++] = (signed char)((-msg - 500) % 20);
+        s_cq_after = AFTER_MENU;
+        next_cine();
+        return;
+    }
     if (msg <= -300 && msg > -400) {        /* demo: -300 - (episode * 20 + n) */
         start_demo((-msg - 300) / 20, (-msg - 300) % 20);
         return;

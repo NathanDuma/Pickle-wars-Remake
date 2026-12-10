@@ -40,6 +40,11 @@ Fruit Shooters, you throw clementines, carrots become cozonac, and the food is R
 seminte, plus a holiday soda can. The texts (messages, mail, help) change to match.
 `pickle.exe --festive` turns it on any time of year; `--no-festive` turns it off.
 
+**Romanian:** the whole game is translated into Romanian (menus, messages, mail, help, About, Ordering and all the cutscene
+captions), with ă â î ș ț added to the game's fonts. **Game options → Language** chooses Automatic (Romanian in the festive
+season, English the rest of the year), English or Romanian; the choice is saved in `CONFIG.PW1`. Holding Enter skips cutscenes.
+The translation lives in `lang/ro/` (see JOURNAL "Romanian"); `data\pw.pak` is rebuilt automatically when it changes.
+
 `pickle.exe --viewer` (or `run.bat -Viewer`) starts the **level viewer**: arrows scroll, PgUp/PgDn change level, Enter switches to the
 screen browser (Left/Right screen, Up/Down palette).
 

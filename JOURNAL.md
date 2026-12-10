@@ -796,3 +796,29 @@ Ported as `pw_items.key_panel` + `draw_hud`. Headless test key `g` gives one key
     4+ hair-coloured pixels in a row.
   - Mrs. Claus keeps her own hair, because her long hair turned white looked like a beard.
 - The N64 does have a clock if an EverDrive 64 with RTC is present; the N64 platform layer should read it.
+
+## 2026-12-10 — Romanian translation and fixes (our additions)
+
+- **Palette:** colour 0 is black in the original (your DOSBox screenshot: the strip under the HUD is black). The `P5` file holds
+  dark teal there, so `pw_world_load` now sets colour 0 to black. That also fixes the inside of the key box.
+- **Fat Santa:** the Santa frames get 4 extra columns each side; a belly bulges from the widest red run of rows hy+13..hy+22
+  (bigger in front), with a black belt and gold buckle at hy+20. `pw_festive_frame_dx()` shifts the draw by the padding.
+- **Languages (`pw_lang.c`):** setting Automatic / English / Romanian (Game options → Language, saved as an extra word at the
+  end of `CONFIG.PW1`). Automatic means Romanian in the festive season and English otherwise.
+  - Short texts: `pw_tr()` hashes the English string (FNV-1a 32) and looks it up in `LANG/RO/STRINGS`. That table is
+    `lang/ro/strings.txt`, "hash<TAB>Romanian", so the repo holds no English game text. `pw_font_draw/width/height` and the
+    bubble letters call it, so menus, message boxes, prompts, the level title and every cinematic caption are covered.
+    Caption lines keep their leading spaces (they place the speaker) when the Romanian fits in 320 px.
+  - Long texts are whole files with the same layout: `lang/ro/PW1.15/PW2.15/PW3.15.txt` (mail, same 14-line blocks, wrapped
+    to the English pixel width minus 8), `PW1.H0` and `PW.H0` (help), `PW1.ABOUT` and `PW1.ORDER`. `pw_lang_asset()` finds
+    them for `load_lines` and the mail.
+  - **Letters:** bytes 0x80..0x89 = ă â î ș ț Ă Â Î Ș Ț, made at font load from a/i/s/t/A/I/S/T. A breve or circumflex goes
+    two rows above with a gap row; î loses its dot; ș/ț get a comma 2 rows below the baseline (`xdrop`). Line heights use the
+    base letter, so layouts don't move. `build_pak.py` converts the UTF-8 files (`lang_encode`).
+  - Speech bubbles only have A..Z, so their Romanian has no diacritics and is re-centred.
+  - The festive word swap has a Romanian list (legume → clementine, salată → fructe, morcovi → cozonaci) used before the
+    English one.
+  - Authoring: the English → Romanian dictionaries are in `extracted/ro_src/` (kept out of git: they contain the English).
+    `python tools/lang_ro_build.py <game dir>` writes `lang/ro/strings.txt` and the mail files and reports untranslated or
+    too-wide lines; `--dump` lists hash, English and Romanian side by side.
+- Headless: `#ENN` plays cinematic `PWe.CNN`.

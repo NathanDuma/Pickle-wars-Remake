@@ -5,6 +5,7 @@
 #include "pw_ui.h"
 #include "pw_festive.h"
 #include "pw_lang.h"
+#include "pw_bytes.h"
 #include "pw_gfx.h"
 
 /* colours (palette P5) */
@@ -64,8 +65,9 @@ void pw_ui_draw_hud(pw_u8 *fb, const pw_font *f, const pw_items *it, int level_n
     hud_number(fb, f, it->ammo, 0x10E, 0x12E);       /* 0xDCDE ammo    */
     hud_number(fb, f, it->score, 0x4C, 0x8F);        /* 0xDB46 score   */
 
-    strcpy(title, "Level ");                         /* DS:09F0 */
-    ltoa10((pw_s32)level_number + 1, title + 6);
+    title[0] = '\0';
+    pw_strcat(title, pw_tr("Level "), sizeof(title));    /* DS:09F0 */
+    ltoa10((pw_s32)level_number + 1, title + strlen(title));
     pw_font_draw(fb, &k_screen, f, title, 0x82, 0x12, HUD_TEXT);
 }
 
@@ -258,7 +260,7 @@ void pw_ui_draw_menu(pw_u8 *fb, const pw_font *f, const pw_menu *m)
     for (i = 0; i < m->n; i++) {
         top = (i + 1) * (m->line_h + MENU_GAP) + m->y + m->line_h / 2 - MENU_GAP / 2;
         pw_font_draw(fb, &k_screen, f, m->items[i], x1 + 4, top + m->line_h, WIN_TEXT);
-        first[0] = m->items[i][0];
+        first[0] = pw_festive_text(pw_tr(m->items[i]))[0];   /* the hotkey letter, as shown */
         first[1] = '\0';
         pw_font_draw(fb, &k_screen, f, first, x1 + 4, top + m->line_h, WIN_FRAME1);
         if (i == m->sel) {

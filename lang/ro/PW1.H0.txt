@@ -1,0 +1,239 @@
+       Instrucțiuni
+
+       Tastatura:
+
+Alt sau Spațiu .....SaladShooter
+Ctrl sau Sus...........Săritură
+Săgeată dreapta.......Dreapta
+Săgeată stânga.........Stânga
+PgUp...............Privește sus
+PgDn................Privește jos
+Enter..........Deschide ușa,
+              Apasă comutatorul,
+                Pornește warp-ul
+S.....................Sunet
+
+Poți redefini tastele din
+meniul "Opțiuni joc",
+"Redefinire taste".
+
+Joystick:
+   Butonul 1........Săritură
+   Butonul 2...SaladShooter
+
+Ca să folosești joystickul,
+alege întâi din meniu
+"Opțiuni joc", "Joystick".
+
+  Adună SaladShooter-e ca să
+poți arunca cu legume în
+Extratereștri. Extratereștrii
+leșină când îi ating legumele!
+Misiunea ta e să aduni toate
+SaladShooter-ele, ca tu și
+ceilalți arcadieni să
+respingeți invazia.
+
+ Folosește SaladShooter-ele
+ca să spargi sferele care îți
+blochează drumul.
+
+Apasă SPAȚIU, ALT sau butonul
+joystickului ca să folosești
+SaladShooter-ul.
+
+Când vezi un buton roșu,
+apasă <ENTER> ca să pornești
+platforma mobilă.
+Comutatoarele pornite
+clipesc roșu.
+
+Adună morcovi pentru sănătate.
+Nu uita să mănânci multe
+legume ca să rezişti
+invadatorilor Castraveți!
+
+Nu lăsa Castraveții să se
+apropie! Vor încerca să-ți
+fure morcovii!
+
+Apasă <Enter> ca să pornești
+un warp. Dacă nu merge, ține
+apăsat <Enter> în timp ce
+mergi încoace și încolo prin
+fața porții warp.
+
+SALVARE/ÎNCĂRCARE
+  Apasă Esc pentru meniul
+  principal. Apoi alege
+  "Opțiuni joc" ca să
+  salvezi sau să încarci.
+  Jocul se salvează singur
+  când ieși și poți încărca
+  "Ultimul joc".
+
+POȘTA:
+
+  Vei vedea bucăți de hârtie
+fluturând în vânt. E poșta
+ta și o citești atingând
+hârtia.
+
+Nu-ți împușca din greșeală
+poșta!
+
+  Automatele de poștă îți
+aduc poșta. Nu le împușca
+din greșeală, altfel nu-ți
+vezi mesajele.
+
+  Pe fiecare nivel primești
+doar o anumită cantitate de
+poștă.
+
+  Atenție, Extratereștrii au
+mașini zburătoare cam de
+mărimea automatelor de
+poștă. Nu te lăsa atins de
+mașinile lor!
+
+Poți sări peste animația de
+la început (sau peste oricare
+alta) apăsând <ESC> de câteva
+ori, sau ținând apăsat Enter.
+
+Dacă un warp sau un
+comutator nu pornește când
+apeși <ENTER>, ține apăsat
+<ENTER> în timp ce mergi
+încoace și încolo prin fața
+ușii sau a comutatorului.
+
+Apasă 's' pentru meniul de
+sunet. Setările de sunet,
+de joystick și tastele
+redefinite sunt păstrate
+într-un fișier numit
+CONFIG.PW1.
+
+Poți șterge acest fișier
+dacă vrei să schimbi din nou
+setările de sunet, sau poți
+alege "Altă placă de sunet"
+din meniul 'S'.
+
+Dacă alegi o placă de sunet
+pe care n-o ai instalată,
+programul îți blochează
+calculatorul!
+
+Dacă ai ales o placă de
+sunet greșită, o poți
+schimba cu PWSETUP.
+
+
+Probleme:
+
+- Jocul merge încet
+
+  Poate ai Joystick pe "Da"
+  fără un joystick conectat.
+  Intră în Opțiuni joc,
+  alege Joystick și
+  răspunde "Nu".
+
+  Fiind un joc adevărat cu
+  256 de culori și paralaxă
+  dublă, pe un 286 merge
+  încet. Rulează PWSETUP
+  și spune-i că NU ai placă
+  de sunet. Muzica și
+  efectele sonore digitale
+  încetinesc jocul.
+
+  Apasă tasta gri '+'.
+  Crește viteza jocului.
+  (Tasta '-' o scade.)
+
+- Muzica sună ciudat.
+
+  Poate rulezi jocul din
+  Windows, care uneori
+  încurcă plăcile de sunet.
+  Citește documentația
+  plăcii de sunet ca să afli
+  cum se rezolvă, de obicei
+  sunt setări care ajută.
+
+  Poate ai una dintre
+  plăcile SoundBlaster care
+  cer să rulezi
+     SB-SET FM 9,9
+  ca să setezi volumul.
+  Vezi manualul plăcii
+  SoundBlaster pentru sintaxă.
+  Dacă nu rulezi SB-SET,
+  volumul muzicii rămâne
+  la minim și muzica
+  se aude mono.
+
+
+- Joystickul merge doar
+  într-o direcție.
+
+  Alege Opțiuni joc,
+  Joystick și centrează
+  joystickul înainte să
+  apeși 'J'.
+
+  Unele joystickuri trebuie
+  calibrate. Citește
+  manualul joystickului
+  ca să afli cum.
+
+  Dacă nimic nu merge, pune
+  Joystick pe NU și
+  folosește tastatura.
+
+Despre fișierele jocului:
+(Nu citi asta decât dacă
+ ești un utilizator avansat)
+
+  Toate fișierele care încep
+  cu PW*.* sunt necesare.
+
+  Fișierele care se termină
+  în *.PW? pot fi șterse
+  dacă vrei. Acestea sunt:
+
+ high.pw?.....scoruri maxime
+ config.pw?...muzică/sunet/joy
+ save*.pw?....salvări
+
+ Mulțimea de fișiere *.com,
+ *.adv și *.ad fac parte din
+ Midpak, care îți folosește
+ placa de sunet. Dacă n-ai
+ placă de sunet, le poți
+ șterge. Dacă ai, le poți
+ șterge pe cele care nu te
+ privesc. NU șterge:
+   pmidpak.com
+   midpak.*
+   soundrv.com
+   Fișierele tale *.ad, *.adv
+     și *.com.
+
+Dacă placa ta nu e pe listă,
+întreabă producătorul dacă
+are un fișier Midpak pentru
+ea. Dacă are, copiază-l în
+directorul Pickle Wars și
+AR TREBUI să meargă, dacă e
+pentru versiunea corectă de
+Midpak, care NU e cea pentru
+modul protejat.
+
+       Nu uita:
+Arcadia contează pe TINE!
+

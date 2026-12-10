@@ -7,7 +7,7 @@
  *   SCRIPT is a string of characters, one per GAME FRAME (8 timer ticks):
  *     . = nothing   L/R/U/D = arrows   J = jump   F = fire   E = enter   X = escape
  *     P = PgUp      N = PgDn
- *     %ENN = play demo PWe.RNN   --trace prints the game state every frame
+ *     #ENN = play cinematic PWe.CNN   %ENN = play demo PWe.RNN   --trace prints the game state every frame
  *     g = give one key of each colour
  *     {ABC} = hold keys A, B, C (scan codes) for one frame
  *     a/b = PW3 final red button 0/1   c = break the PW3 machine   k = die
@@ -248,6 +248,17 @@ int main(int argc, char **argv)
             s_typed[k++] = 13;
             s_typed[k] = 0;
             s_typed_pos = 0;
+            s_buttons = 0;
+        } else if (script[i] == '#') {
+            /* #ENN = play cinematic C<NN> of episode E */
+            int ep = 1;
+            int cn = 0;
+            if (i + 3 < n) {
+                ep = script[i + 1] - '0';
+                cn = (script[i + 2] - '0') * 10 + (script[i + 3] - '0');
+                i += 3;
+            }
+            pw_play_debug_post(-500 - (ep * 20 + cn));
             s_buttons = 0;
         } else if (script[i] == '%') {
             /* %ENN = play demo PWe.RNN (episode digit, two-digit number) */

@@ -5,6 +5,7 @@
  */
 #include "pw_festive.h"
 #include "pw_arena.h"
+#include "pw_lang.h"
 #include "../platform/platform.h"
 
 #include <string.h>
@@ -736,6 +737,19 @@ static const char *const k_to[] = {
 };
 #define NUM_WORDS (sizeof(k_from) / sizeof(k_from[0]))
 
+/* the same for the Romanian texts (0x80 = ă, see pw_font.h) */
+static const char *const k_from_ro[] = {
+    "legumele", "Legumele", "legume", "Legume", "legum\x80", "Legum\x80",
+    "salata", "Salata", "salat\x80", "Salat\x80", "salate", "SALATA",
+    "morcovii", "Morcovii", "morcovi", "Morcovi", "morcov", "Morcov"
+};
+static const char *const k_to_ro[] = {
+    "clementinele", "Clementinele", "clementine", "Clementine", "clementin\x80", "Clementin\x80",
+    "fructele", "Fructele", "fructe", "Fructe", "fructe", "FRUCTE",
+    "cozonacii", "Cozonacii", "cozonaci", "Cozonaci", "cozonac", "Cozonac"
+};
+#define NUM_WORDS_RO (sizeof(k_from_ro) / sizeof(k_from_ro[0]))
+
 const char *pw_festive_text(const char *s)
 {
     static char bufs[4][256];
@@ -750,15 +764,30 @@ const char *pw_festive_text(const char *s)
     if (!s_active || s == NULL) return s;
     out = bufs[next];
     while (*s && o < 255) {
-        for (k = 0; k < NUM_WORDS; k++) {
-            n = strlen(k_from[k]);
-            if (strncmp(s, k_from[k], n) == 0) break;
+        const char *from = NULL;
+        const char *to = NULL;
+        if (pw_lang_romanian()) {
+            for (k = 0; k < NUM_WORDS_RO; k++) {
+                n = strlen(k_from_ro[k]);
+                if (strncmp(s, k_from_ro[k], n) == 0) {
+                    from = k_from_ro[k];
+                    to = k_to_ro[k];
+                    break;
+                }
+            }
         }
-        if (k < NUM_WORDS) {
-            const char *t = k_to[k];
-            int extra = (int)strlen(k_to[k]) - (int)strlen(k_from[k]);
+        for (k = 0; from == NULL && k < NUM_WORDS; k++) {
+            n = strlen(k_from[k]);
+            if (strncmp(s, k_from[k], n) == 0) {
+                from = k_from[k];
+                to = k_to[k];
+            }
+        }
+        if (from != NULL) {
+            const char *t = to;
+            int extra = (int)strlen(to) - (int)strlen(from);
             while (*t && o < 255) out[o++] = *t++;
-            s += strlen(k_from[k]);
+            s += strlen(from);
             /* keep fixed-width lines (mail, help) the same length: a longer
              * word eats one of two or more spaces that follow it */
             while (extra > 0 && s[0] == ' ' && s[1] == ' ') {

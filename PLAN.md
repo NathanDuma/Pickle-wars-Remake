@@ -221,3 +221,5 @@ Rules for every agent:
 2. Only touch your area's folders.
 3. Append a journal entry when you finish: date, what you did, findings, files touched, open questions.
 4. Never commit original game data or binaries to git.
+
+- [x] Christmas version and Romanian translation (our additions, see JOURNAL)
