@@ -43,3 +43,6 @@ __pycache__/
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# packaged game for sharing (holds the game data)
+dist/

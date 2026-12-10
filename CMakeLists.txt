@@ -64,6 +64,13 @@ if (SDL2_FOUND OR SDL2PC_FOUND)
     else()
         target_link_libraries(pickle PRIVATE PkgConfig::SDL2PC)
     endif()
+    # The .exe icon: data/pickle.ico, made from the game's pickle by
+    # tools/build_pak.py (build.ps1 builds the pak before this runs).
+    if (WIN32 AND EXISTS "${CMAKE_SOURCE_DIR}/data/pickle.ico")
+        enable_language(RC)
+        file(WRITE "${CMAKE_BINARY_DIR}/pickle.rc" "1 ICON \"${CMAKE_SOURCE_DIR}/data/pickle.ico\"\n")
+        target_sources(pickle PRIVATE "${CMAKE_BINARY_DIR}/pickle.rc")
+    endif()
     if (MINGW)
         # Static libgcc so pickle.exe runs outside the MSYS2 shell (SDL2.dll is copied below)
         target_link_options(pickle PRIVATE -static-libgcc)

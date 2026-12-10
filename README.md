@@ -34,6 +34,13 @@ Both are kept in `CONFIG.PW1`.
 Cheats from the original: hold **E + L + M** for 20 carrots and 20 more vegetables (your score goes back to 0);
 hold **A + R + C**, then type a level number and Enter to jump there, **F** to finish the level, or **L** to show the level number.
 
+**Sharing the game:** double-click `package.bat` (or `.\build.ps1 -Package`). It makes `dist\PickleWars.zip` with
+`Pickle Wars.exe`, `SDL2.dll` (and any other DLL it needs) and `data\pw.pak`. Unzip it anywhere and double-click
+`Pickle Wars.exe`; nothing needs installing. The zip holds the game's data, so it is for the people you give it to, not the repo.
+
+The app icon is the game's own green pickle (episode 1's walking pickle). `build_pak.py` makes it from the game data as
+`data\pickle.ico` (the .exe icon) and the pak's `ICON` (the window icon), so the repo holds none of the game's art.
+
 **Christmas version:** from 1 December to 31 January (by the computer's date, Windows and Mac only) the game turns festive.
 The players keep their original clothes and wear a Santa hat. SaladShooters become
 Fruit Shooters, you throw clementines, carrots become cozonac, and the food is Romanian: sarmale, cornulete, mici and bags of

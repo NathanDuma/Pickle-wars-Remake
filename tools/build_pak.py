@@ -203,6 +203,59 @@ def lang_items():
     return items
 
 
+ICON_TILES = (8, 9, 10, 11)    # PW1.12 sprites: the walking pickle, first frame (2x2 of 16x16)
+
+
+def make_icon(items, out_dir):
+    """The app icon, made from the game's own pickle (so no game art is in
+    the repo): "ICON" in the pak (u16 w, u16 h, RGBA; the window icon) and
+    <out_dir>/pickle.ico (the .exe icon, see CMakeLists.txt)."""
+    import tempfile
+    import png
+    found = dict(items)
+    ct = found.get('PW1.ARC/PW1.12.CT')
+    pal = found.get('PW1.MIS/PW1.P0')
+    if ct is None or pal is None:
+        print('warning: no pickle sprite or palette, no icon')
+        return []
+    tiles, pos = [], 2
+    for _ in range(struct.unpack_from('<H', ct, 0)[0]):
+        w, h = struct.unpack_from('<HH', ct, pos)
+        pos += 4
+        tiles.append((w, h, ct[pos:pos + w * h], ct[pos + w * h:pos + 2 * w * h]))
+        pos += 2 * w * h
+    px = [(0, 0, 0, 0)] * (32 * 32)
+    for k, t in enumerate(ICON_TILES):
+        w, h, pix, mask = tiles[t]
+        for y in range(min(h, 16)):
+            for x in range(min(w, 16)):
+                if mask[y * w + x]:
+                    c = pix[y * w + x]
+                    px[(16 * (k // 2) + y) * 32 + 16 * (k % 2) + x] = tuple(
+                        min(255, pal[c * 3 + i] * 4) for i in range(3)) + (255,)
+    # .ico: PNG images (Windows Vista and later), scaled up by whole pixels
+    pngs = []
+    for size in (16, 32, 48, 64, 128, 256):
+        f = size / 32.0
+        big = [px[int(y / f) * 32 + int(x / f)] for y in range(size) for x in range(size)]
+        fd, tmp = tempfile.mkstemp(suffix='.png')
+        os.close(fd)
+        png.write(tmp, size, size, big)
+        pngs.append((size, open(tmp, 'rb').read()))
+        os.remove(tmp)
+    ico = struct.pack('<HHH', 0, 1, len(pngs))
+    offset = 6 + 16 * len(pngs)
+    for size, data in pngs:
+        ico += struct.pack('<BBBBHHII', size % 256, size % 256, 0, 0, 1, 32, len(data), offset)
+        offset += len(data)
+    ico += b''.join(d for _s, d in pngs)
+    os.makedirs(out_dir or '.', exist_ok=True)
+    with open(os.path.join(out_dir, 'pickle.ico'), 'wb') as f:
+        f.write(ico)
+    print('wrote %s' % os.path.join(out_dir, 'pickle.ico'))
+    return [('ICON', struct.pack('<HH', 32, 32) + bytes(c for p in px for c in p))]
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__)
@@ -236,6 +289,7 @@ def main():
 
     items += lang_items()
     items += art_items()
+    items += make_icon(items, os.path.dirname(out))
 
     header_size = 12 + len(items) * (NAME_LEN + 8)
     offset = header_size

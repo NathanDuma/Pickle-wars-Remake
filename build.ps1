@@ -7,6 +7,8 @@
   .\build.ps1 -Pak       rebuild data\pw.pak from the game files even if it exists
   .\build.ps1 -GameDir "C:\path\to\Pickle_Wars"   use a different game folder
   .\build.ps1 -Run -Viewer   build, then start the level viewer instead of the game
+  .\build.ps1 -Package  build, then make dist\PickleWars.zip to give to others
+                        (pickle.exe, the DLLs it needs, data\pw.pak)
 
   Needs: MSYS2 UCRT64 gcc + cmake + ninja + SDL2 on PATH, and Python.
 #>
@@ -15,6 +17,7 @@ param(
     [switch]$Clean,
     [switch]$Pak,
     [switch]$Viewer,
+    [switch]$Package,
     [string]$GameDir = "$PSScriptRoot\..\Pickle Wars\Pickle_Wars"
 )
 
@@ -60,6 +63,27 @@ Write-Host "== Building" -ForegroundColor Cyan
 cmake --build build
 if ($LASTEXITCODE -ne 0) { Fail "Build failed" }
 Write-Host "== Build OK" -ForegroundColor Green
+
+# --- package -----------------------------------------------------------------------
+if ($Package) {
+    $dist = "dist\Pickle Wars"
+    Write-Host "== Packaging $dist" -ForegroundColor Cyan
+    if (Test-Path "dist") { Remove-Item -Recurse -Force "dist" }
+    New-Item -ItemType Directory -Force "$dist\data" | Out-Null
+    Copy-Item "build\pickle.exe" "$dist\Pickle Wars.exe"
+    Copy-Item "build\SDL2.dll" $dist
+    Copy-Item "data\pw.pak" "$dist\data"
+    # any MSYS2 DLLs the exe or SDL2.dll use (system DLLs are left out)
+    $bin = Split-Path (Get-Command gcc).Source
+    foreach ($f in @("build\pickle.exe", "build\SDL2.dll")) {
+        foreach ($line in (objdump -p $f | Select-String "DLL Name: (.+)$")) {
+            $dll = $line.Matches[0].Groups[1].Value.Trim()
+            if ((Test-Path "$bin\$dll") -and -not (Test-Path "$dist\$dll")) { Copy-Item "$bin\$dll" $dist }
+        }
+    }
+    Compress-Archive -Path $dist -DestinationPath "dist\PickleWars.zip" -Force
+    Write-Host "== Made dist\PickleWars.zip: unzip it and double-click Pickle Wars.exe" -ForegroundColor Green
+}
 
 # --- run --------------------------------------------------------------------------
 if ($Run) {

@@ -844,3 +844,5 @@ Ported as `pw_items.key_panel` + `draw_hud`. Headless test key `g` gives one key
   - Hitbox: `pw_items_touch` also takes a pickup below the player's feet when its picture reaches up into the player (only for map-drawn tiles).
   - Where the item is part of the BACK*.SPR sheet (a 16x16 cell), the tall art is shrunk to fit the cell.
 - **Santa suit off:** every game now uses the Santa hat over the original clothes. The suit code (`PW_FESTIVE_SANTA`, `make_fat`) is still there but never chosen.
+- **App icon:** `build_pak.py` makes the icon from the game: sprites 8-11 of PW1.12 (the walking pickle, a 2x2 block of 16x16 tiles) in palette PW1.P0. It writes `data/pickle.ico` (PNG sizes 16-256, for the .exe through a generated `pickle.rc` in CMakeLists.txt) and the pak asset `ICON` (32x32 RGBA, `SDL_SetWindowIcon` in platform_sdl2.c).
+- **Packaging:** `build.ps1 -Package` / `package.bat` make `dist\PickleWars.zip` (exe renamed "Pickle Wars.exe", SDL2.dll plus any MSYS2 DLL found with objdump, data\pw.pak). `dist/` is gitignored.

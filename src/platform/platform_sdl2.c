@@ -515,6 +515,26 @@ pw_u32 Platform_Seed(void)
     return (pw_u32)time(NULL) ^ (pw_u32)SDL_GetPerformanceCounter();
 }
 
+/* The window icon: "ICON" in the pak (u16 w, u16 h, RGBA), the game's own
+ * pickle, made by tools/build_pak.py. */
+static void set_window_icon(void)
+{
+    static unsigned char buf[4 + 64 * 64 * 4];
+    SDL_Surface *surf;
+    int idx = Platform_AssetFind("ICON");
+    int w, h;
+
+    if (idx < 0 || Platform_AssetSize(idx) > sizeof(buf)) return;
+    Platform_LoadAsset(idx, buf, sizeof(buf));
+    w = buf[0] | (buf[1] << 8);
+    h = buf[2] | (buf[3] << 8);
+    if (w <= 0 || h <= 0 || w > 64 || h > 64) return;
+    surf = SDL_CreateRGBSurfaceWithFormatFrom(buf + 4, w, h, 32, w * 4, SDL_PIXELFORMAT_RGBA32);
+    if (surf == NULL) return;
+    SDL_SetWindowIcon(s_window, surf);
+    SDL_FreeSurface(surf);
+}
+
 int main(int argc, char **argv)
 {
     int ticks;
@@ -549,6 +569,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "SDL window/renderer failed: %s\n", SDL_GetError());
         return 1;
     }
+    set_window_icon();
     SDL_RenderSetLogicalSize(s_renderer, 320, 240);
     s_texture = SDL_CreateTexture(s_renderer, SDL_PIXELFORMAT_ARGB8888,
                                   SDL_TEXTUREACCESS_STREAMING, PW_SCREEN_W, PW_SCREEN_H);
