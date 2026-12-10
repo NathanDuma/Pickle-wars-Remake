@@ -1218,6 +1218,9 @@ static void boss_fall_step(void)
     s_boss_fall++;
 }
 
+#define ENTER_SKIP_TICKS 60                 /* 0.5 s of the 120 Hz timer */
+static int s_enter_hold;
+
 static void cine_tick(pw_u32 buttons)
 {
     pw_u32 pressed = buttons & ~s_prev_buttons;
@@ -1229,6 +1232,15 @@ static void cine_tick(pw_u32 buttons)
         return;
     }
     if (s_attract >= 0 && pressed != 0) s_attract_key = PW_TRUE;    /* DS:3E5C */
+    /* not in the original: holding Enter for half a second skips the
+     * cinematic, and keeps skipping the next ones while it stays down
+     * (a short press still just answers the script's "wait for a key") */
+    if (buttons & PW_BTN_ENTER) {
+        if (s_enter_hold < ENTER_SKIP_TICKS) s_enter_hold++;
+    } else {
+        s_enter_hold = 0;
+    }
+    if (s_enter_hold >= ENTER_SKIP_TICKS) pressed |= PW_BTN_ESCAPE;
     r = pw_cine_tick(buttons, pressed, (pw_bool)(pressed != 0));
     if (r == PW_CINE_QUIT) {
         open_quit_box();

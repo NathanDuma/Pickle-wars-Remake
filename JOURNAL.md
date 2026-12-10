@@ -750,3 +750,9 @@ the separate EXEs (not used in the continuous game).
   main menu, Game options, Keyboard redefine (D/A/W/S/K shown with their names, "Save this?" answered No so your keys are unchanged),
   then the game. The cheats need several keys held at once, which the remote control can't do; they were tested headless.
   Note: very short synthetic key taps (under one 8 ms tick) can be missed because input is read as held keys, like the original's key table.
+
+## 2026-12-10 — Hold Enter to skip cinematics (our addition)
+
+- Not in the original: holding **Enter** for half a second (60 ticks) skips the cinematic, and while it stays held every following
+  cinematic in the queue is skipped too, so holding Enter at start-up goes straight to the main menu (also between levels).
+  A short press still does what it did (answers the script's "wait for a key"). Esc still skips one cinematic, as in the original.

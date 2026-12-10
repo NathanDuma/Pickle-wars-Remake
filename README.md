@@ -25,7 +25,7 @@ arrows move, Ctrl or Up jump, Alt or Space throw vegetables, PgUp/PgDn look, Ent
 **F1** or **H** help, **S** sound menu, **+ / -** game speed, **Esc** main menu, **Q** quit (asks first).
 The HUD, message boxes, mail, speech bubbles, door and warp effects, sound effects (digitized + PC speaker) and
 the level music work. Music on Windows uses the built-in General MIDI synth.
-The game starts with the original intro cinematics (Esc skips one) and the main menu; the story cinematics play between levels.
+The game starts with the original intro cinematics (Esc skips one; **hold Enter** to skip them all) and the main menu; the story cinematics play between levels.
 Save/restore and high scores work; files are kept in `%APPDATA%\Redwood\PickleWars\` (same format as the DOS files).
 The main menu "Demo" runs the original recorded demos and title cinematics of the episode you are in.
 **Game options → Keyboard redefine** sets your own Right/Left/Up/Down/Zap keys (the normal keys keep working);
