@@ -13,6 +13,7 @@
  */
 #include <string.h>
 #include "pw_items.h"
+#include "pw_festive.h"
 
 static const pw_s16 k_points[4] = { 100, 200, 300, 1000 };   /* DS:03F0 */
 static const pw_s16 k_popup[4]  = { 47, 49, 68, 73 };        /* DS:03C4 */
@@ -291,6 +292,8 @@ void pw_items_touch(pw_items *it, pw_level *lv, pw_player *p, pw_bool *enter,
     int r;
     int c0;
     int r0;
+    int c;
+    int rise;
 
     it->num_sfx = 0;
 
@@ -356,6 +359,23 @@ void pw_items_touch(pw_items *it, pw_level *lv, pw_player *p, pw_bool *enter,
             default:
                 take_pickup(it, lv, p, col, r);
                 break;
+            }
+        }
+    }
+
+    /* Festive art taller than its cell (pw_festive_rise): the part above
+     * the cell counts too, so a pickup just below the player's feet is
+     * taken when its picture reaches the player. */
+    for (r = (p->cell_y > 0) ? p->cell_y : 0; r < p->cell_y + 4 && r < grid_h(lv) - 1; r++) {
+        c0 = (p->cell_x > 0) ? p->cell_x : 0;
+        for (col = c0; col <= p->cell_x + 3 && col < 2 * lv->maxx - 1; col++) {
+            v = *gcell(lv, col, r);
+            if (v < 0x60) continue;
+            c = map_cell(lv, col, r);
+            if ((lv->layer[2][c] & 0x0F) != 3) continue;    /* drawn from the sheet: 16 tall */
+            rise = pw_festive_rise(lv->layer[0][c]);
+            if (rise > 0 && (r & ~1) - (rise + 7) / 8 < p->cell_y) {
+                take_pickup(it, lv, p, col, r);
             }
         }
     }

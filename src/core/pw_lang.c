@@ -2,7 +2,6 @@
  * pw_lang.c - see pw_lang.h.
  */
 #include "pw_lang.h"
-#include "pw_festive.h"
 #include "pw_bytes.h"
 #include "../platform/platform.h"
 
@@ -88,8 +87,7 @@ int pw_lang_setting(void) { return s_setting; }
 pw_bool pw_lang_romanian(void)
 {
     if (s_setting == PW_LANG_ROMANIAN) return PW_TRUE;
-    if (s_setting == PW_LANG_ENGLISH) return PW_FALSE;
-    return pw_festive_active();
+    return PW_FALSE;                        /* English unless chosen in the options */
 }
 
 const char *pw_tr(const char *s)

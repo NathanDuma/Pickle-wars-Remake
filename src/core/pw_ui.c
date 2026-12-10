@@ -175,6 +175,9 @@ void pw_ui_textwin_layout(pw_textwin *tw, const pw_font *f, const char *const *l
     if (PW_SCREEN_H - 1 - 8 < tw->h || tw->h < 8) return;
     tw->x = x >= 0 ? x : (PW_SCREEN_W - 1 - 15 - tw->w) / 2;
     tw->y = y >= 0 ? y : (PW_SCREEN_H - 1 - 15 - tw->h) / 2;
+    /* ours: keep a window that a longer translation made wider on screen */
+    if (tw->x + tw->w + 8 > PW_SCREEN_W - 1) tw->x = PW_SCREEN_W - 1 - 8 - tw->w;
+    if (tw->x < 8) tw->x = 8;
     tw->ok = PW_TRUE;
 }
 
@@ -351,8 +354,13 @@ void pw_ui_draw_redefine(pw_u8 *fb, const pw_font *f, const char *const *names, 
     const int y = 0x1C;
     const int line = 10;                    /* mode 0x14 */
 
-    /* width = text("Press Down key") + 3 margins + text("Lft"), centred */
-    w = pw_font_width(f, k_rows[4]) + 3 * MENU_MARGIN;
+    /* width = text("Press Down key") + 3 margins + text("Lft"), centred
+     * (ours: the widest prompt, so a translation still fits) */
+    w = 0;
+    for (i = 1; i <= 5; i++) {
+        if (pw_font_width(f, k_rows[i]) > w) w = pw_font_width(f, k_rows[i]);
+    }
+    w += 3 * MENU_MARGIN;
     kw = pw_font_width(f, "Lft");
     x = (PW_SCREEN_W - 1 - w - kw) / 2;
     window_frame_d(fb, x - MENU_MARGIN / 2, y, w + kw, 0x78, 1);

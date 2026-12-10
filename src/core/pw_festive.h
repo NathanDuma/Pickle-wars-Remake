@@ -9,8 +9,8 @@
  *   - Romanian food: sarmale (burgers), cornulete (pickles), mici (ice cream),
  *     cozonac (carrots, the health pickup), seminte (purple gems) and a
  *     holiday soda can.
- * Everything is drawn here as small pixel templates and matched to each
- * level's palette, so it needs no extra data files.
+ * The sprites are PNG files in assets/festive (build_pak.py packs them as
+ * ART/FESTIVE/<NAME>); their colours are matched to each level's palette.
  */
 #ifndef PW_FESTIVE_H
 #define PW_FESTIVE_H
@@ -37,6 +37,10 @@ void    pw_festive_apply(pw_world *w);
 /* Fat Santa frames are wider: draw player frame `frame` this many pixels
  * to the side (0 normally). The hat keeps the unshifted position. */
 int     pw_festive_frame_dx(int frame);
+
+/* Pixels an object tile's festive art reaches above its 16x16 cell (art
+ * up to 24 tall stands on the cell's bottom), 0 for normal tiles. */
+int     pw_festive_rise(int tile);
 
 /* Draw the Santa hat on player frame `frame` drawn at (x, y). */
 void    pw_festive_draw_hat(pw_u8 *fb, const pw_rect *clip, int frame, int x, int y);

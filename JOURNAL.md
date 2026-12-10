@@ -822,3 +822,25 @@ Ported as `pw_items.key_panel` + `draw_hud`. Headless test key `g` gives one key
     `python tools/lang_ro_build.py <game dir>` writes `lang/ro/strings.txt` and the mail files and reports untranslated or
     too-wide lines; `--dump` lists hash, English and Romanian side by side.
 - Headless: `#ENN` plays cinematic `PWe.CNN`.
+
+## 2026-12-10 — Assets folder
+
+- Our own data now lives in `assets/`: `assets/lang/ro` (moved from `lang/ro`) and `assets/festive/*.png`. Those are the
+  Christmas sprites, exported once from the old C templates, so they look the same.
+- `build_pak.py` packs `assets/<set>/*.png` as `ART/<SET>/<NAME>` (u16 width, u16 height, RGBA). It uses `tools/png.py`, a
+  small PNG reader, so the build still needs only Python. `pw_festive.c` loads the sprites with `load_art()` and matches
+  their colours to the level palette (alpha < 128 = transparent). The C templates are gone; only the recolour colours stay
+  in code. If a sprite is missing, the original one stays.
+- `build.ps1` rebuilds the pak when anything in `tools\`, `assets\lang` or `assets\*\*.png` is newer than it.
+- **Text that ran off screen (Romanian):**
+  - Text windows (help, Ordering, About, notes) now move left when a translation makes them wider (`pw_ui_textwin_layout`).
+  - The keyboard-redefine window is as wide as its widest prompt.
+  - Message-box lines were shortened to fit the 140 px box.
+  - Mail is wrapped at 126 px, the text width of the mail box; three PW2 mails were shortened to fit 14 lines.
+- **Oversized sprites:** `build_pak.py` now shrinks any PNG in `assets/` bigger than 16x16 to fit one map cell, keeping its shape (it averages the pixels). Before, a big picture showed only its top-left 16x16 corner.
+- **English by default:** the language no longer follows the date. English is the default and Romanian is chosen in Game options → Language (two choices now). An old "Automatic" setting in CONFIG.PW1 reads as English.
+- **Taller festive sprites:** `build_pak.py` now fits art into 16 wide by 24 tall (it was 16 by 16), so a tall picture keeps its shape without going slim; the 19x43 can becomes 11x24.
+  - `pw_festive_rise(tile)` gives how far an object tile reaches above its cell. The map draws such a tile standing on its cell's bottom, centred, reaching into the cell above (`draw_object` in pw_world.c).
+  - Hitbox: `pw_items_touch` also takes a pickup below the player's feet when its picture reaches up into the player (only for map-drawn tiles).
+  - Where the item is part of the BACK*.SPR sheet (a 16x16 cell), the tall art is shrunk to fit the cell.
+- **Santa suit off:** every game now uses the Santa hat over the original clothes. The suit code (`PW_FESTIVE_SANTA`, `make_fat`) is still there but never chosen.

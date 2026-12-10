@@ -28,6 +28,8 @@ Converted assets added by this builder (so the engine never runs x86 code):
 Text tables read out of PW1.EXE (unpacked on the fly, never stored as code):
   "EXE/PW1.ABOUT"  the About box (DS:34E8, 18 lines)
   "EXE/PW1.ORDER"  the Ordering text (DS:0E8A, 173 lines)
+  "LANG/RO/..."    the Romanian translation from assets/lang/ro (ours, in the repo)
+  "ART/FESTIVE/.." the Christmas sprites from assets/festive/*.png (ours)
       lines separated by '\n'
 
 Usage: build_pak.py GAME_DIR [OUT_FILE]      (default OUT_FILE: data/pw.pak)
@@ -105,6 +107,102 @@ def exe_texts(game_dir):
     return out
 
 
+# --------------------------------------------------------------- languages
+# assets/lang/<code>/*.txt (UTF-8) -> "LANG/<CODE>/<name>". The game's fonts
+# get the Romanian letters as bytes 0x80..0x89 (pw_font.h).
+RO_BYTES = {'ă': 0x80, 'â': 0x81, 'î': 0x82, 'ș': 0x83, 'ş': 0x83, 'ț': 0x84, 'ţ': 0x84,
+            'Ă': 0x85, 'Â': 0x86, 'Î': 0x87, 'Ș': 0x88, 'Ş': 0x88, 'Ț': 0x89, 'Ţ': 0x89,
+            '„': 0x22, '”': 0x22, '“': 0x22, '’': 0x27, '‘': 0x27, '–': 0x2D, '—': 0x2D, '…': 0x2E}
+
+
+def lang_encode(text):
+    import unicodedata
+    out = bytearray()
+    for ch in text.replace('\r', ''):
+        if ch in RO_BYTES:
+            out.append(RO_BYTES[ch])
+        elif ord(ch) < 0x80:
+            out.append(ord(ch))
+        else:
+            base = unicodedata.normalize('NFKD', ch).encode('ascii', 'ignore')
+            out += base if base else b'?'
+    return bytes(out)
+
+
+ASSETS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets')
+
+
+ART_MAX_W = 16    # one map cell wide
+ART_MAX_H = 24    # may rise half a cell above its cell (pw_festive_rise)
+
+
+def fit(w, h, px, mw, mh):
+    """Shrink an image that is bigger than mw x mh, keeping its shape: each
+    new pixel is the average of the pixels it covers (colours weighted by
+    their alpha), so a detailed picture still reads at this size."""
+    if w <= mw and h <= mh:
+        return w, h, px
+    s = max(w / mw, h / mh)
+    nw, nh = max(1, round(w / s)), max(1, round(h / s))
+    out = []
+    for y in range(nh):
+        y0, y1 = int(y * h / nh), max(int(y * h / nh) + 1, int((y + 1) * h / nh))
+        for x in range(nw):
+            x0, x1 = int(x * w / nw), max(int(x * w / nw) + 1, int((x + 1) * w / nw))
+            r = g = b = a = n = 0
+            for yy in range(y0, y1):
+                for xx in range(x0, x1):
+                    pr, pg, pb, pa = px[yy * w + xx]
+                    r += pr * pa
+                    g += pg * pa
+                    b += pb * pa
+                    a += pa
+                    n += 1
+            if a == 0:
+                out.append((0, 0, 0, 0))
+            else:
+                out.append((r // a, g // a, b // a, a // n))
+    print('  %dx%d sprite shrunk to %dx%d' % (w, h, nw, nh))
+    return nw, nh, out
+
+
+def art_items():
+    """assets/<set>/*.png -> "ART/<SET>/<NAME>": u16 width, u16 height, then
+    RGBA bytes row by row. Images bigger than 16 wide or 24 tall are shrunk to fit. The game matches the colours to each level's
+    palette when it uses them (pw_festive.c)."""
+    import png
+    items = []
+    for sub in sorted(os.listdir(ASSETS)) if os.path.isdir(ASSETS) else []:
+        d = os.path.join(ASSETS, sub)
+        if sub == 'lang' or not os.path.isdir(d):
+            continue
+        for fn in sorted(os.listdir(d)):
+            if not fn.lower().endswith('.png'):
+                continue
+            w, h, px = png.read(os.path.join(d, fn))
+            w, h, px = fit(w, h, px, ART_MAX_W, ART_MAX_H)
+            body = struct.pack('<HH', w, h) + bytes(c for p in px for c in p)
+            items.append(('ART/%s/%s' % (sub.upper(), fn[:-4].upper()), body))
+    return items
+
+
+def lang_items():
+    root = os.path.join(ASSETS, 'lang')
+    items = []
+    if not os.path.isdir(root):
+        return items
+    for code in sorted(os.listdir(root)):
+        d = os.path.join(root, code)
+        if not os.path.isdir(d):
+            continue
+        for fn in sorted(os.listdir(d)):
+            if not fn.endswith('.txt'):
+                continue
+            name = 'LANG/%s/%s' % (code.upper(), fn[:-4].upper())
+            items.append((name, lang_encode(open(os.path.join(d, fn), encoding='utf-8').read())))
+    return items
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__)
@@ -135,6 +233,9 @@ def main():
         items += exe_texts(game_dir)
     except (AssertionError, ValueError, IndexError) as e:
         print('warning: could not read PW1.EXE texts: %s' % e)
+
+    items += lang_items()
+    items += art_items()
 
     header_size = 12 + len(items) * (NAME_LEN + 8)
     offset = header_size

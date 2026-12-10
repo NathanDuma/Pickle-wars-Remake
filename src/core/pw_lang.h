@@ -16,7 +16,7 @@
 
 #include "pw_types.h"
 
-#define PW_LANG_AUTO     0      /* Romanian in the festive season, else English */
+#define PW_LANG_AUTO     0      /* old setting, now English (the default) */
 #define PW_LANG_ENGLISH  1
 #define PW_LANG_ROMANIAN 2
 

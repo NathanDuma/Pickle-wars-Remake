@@ -1,11 +1,13 @@
 /*
  * pw_festive.c - the Christmas version (see pw_festive.h). Not in the
- * original: everything here is new art, drawn as small templates of named
- * colours that are matched to the nearest colours of each level's palette.
+ * original. The new sprites come from assets/festive (PNG files); the recolours
+ * (suit, Fruit Shooter, HUD) use the named colours below, matched to the
+ * nearest colours of each level's palette.
  */
 #include "pw_festive.h"
 #include "pw_arena.h"
 #include "pw_lang.h"
+#include "pw_bytes.h"
 #include "../platform/platform.h"
 
 #include <string.h>
@@ -25,23 +27,10 @@ static const fcolour k_colours[] = {
     { 'r', 140,  15,  15 },             /* dark red   */
     { 'W', 250, 250, 250 },             /* white      */
     { 'w', 205, 205, 210 },             /* light grey */
-    { 'S', 160, 160, 170 },             /* silver     */
-    { 'G',  40, 160,  50 },             /* green      */
-    { 'g',  20,  95,  25 },             /* dark green */
     { 'O', 250, 140,  20 },             /* orange     */
     { 'o', 195,  85,  10 },             /* dark orange*/
     { 'Y', 255, 200,  90 },             /* highlight  */
-    { 'L', 205, 210, 120 },             /* cabbage    */
-    { 'l', 135, 145,  60 },             /* cabbage dk */
-    { 't', 185,  45,  25 },             /* tomato     */
-    { 'C', 225, 170,  80 },             /* pastry     */
-    { 'c', 160, 100,  40 },             /* crust      */
-    { 'B', 105,  60,  30 },             /* cocoa      */
-    { 'm', 150,  80,  40 },             /* grilled meat */
-    { 'M',  75,  35,  15 },             /* grill marks  */
     { 'U', 235, 200,  40 },             /* mustard      */
-    { 'A',  30,  70, 200 },             /* soda blue    */
-    { 'a',  15,  35, 120 },             /* dark blue    */
     { 'K',  25,  25,  25 }              /* black      */
 };
 #define NUM_COLOURS (sizeof(k_colours) / sizeof(k_colours[0]))
@@ -100,199 +89,51 @@ static void hsv(const pw_u8 *pal, int idx, int *h, int *s, int *v)
 
 /* ---------------------------------------------------------------- templates */
 
-static const char *const k_clementine[16] = {
-    "................",
-    "................",
-    ".........gg.....",
-    "........gGg.....",
-    "....ooOOoG......",
-    "...oOOOOOOo.....",
-    "..oOYYOOOOOo....",
-    "..OYYOOOOOOo....",
-    "..OYOOOOOOOo....",
-    "..OOOOOOOOOo....",
-    "..oOOOOOOOoo....",
-    "...oOOOOOoo.....",
-    "....ooooo.......",
-    "................",
-    "................",
-    "................"
-};
 
-static const char *const k_can[16] = {          /* a blue soda can with red and white bands */
-    "..SSSSSSSSS..",
-    ".SwwwwwwwwwS.",
-    ".aAAAAAAAAAa.",
-    ".aAAWAAAAAAa.",
-    ".aAAWAAAAAAa.",
-    ".aWWWWWWWWWa.",
-    ".rRRRRRRRRRr.",
-    ".rRRRRRRRRRr.",
-    ".aWWWWWWWWWa.",
-    ".aAAWAAAAAAa.",
-    ".aAAWAAAAAAa.",
-    ".aAAAAAAAAAa.",
-    ".aAAAAAAAAAa.",
-    ".aAAAAAAAAAa.",
-    ".SwwwwwwwwwS.",
-    "..SSSSSSSSS.."
-};
+/* Make a tile from an RGBA sprite in the pak (assets/festive (PNG files) ->
+ * "ART/FESTIVE/<NAME>", see build_pak.py), matched to this level's palette.
+ * Leaves the tile as it was when the sprite is missing. */
+static pw_u8 s_rise[256];       /* per object tile, see pw_festive_rise */
 
-static const char *const k_sarmale[16] = {      /* three cabbage rolls, sour cream, plate */
-    "................",
-    "................",
-    "................",
-    "................",
-    "......WW........",
-    ".lll..WWl..lll..",
-    "lLLLllLLLllLLLl.",
-    "lLlLllLlLllLlLl.",
-    "lLLLllLLLllLLLl.",
-    "lLlLllLlLllLlLl.",
-    ".lll..lll..lll..",
-    "WttttttttttttttW",
-    ".WwwwwwwwwwwwwW.",
-    "..WWWWWWWWWWWW..",
-    "................",
-    "................"
-};
-
-static const char *const k_cornulete[16] = {      /* a sugared crescent */
-    "................",
-    "................",
-    "................",
-    ".WW..........WW.",
-    "WCCc........cCCW",
-    "CCCc........cCCC",
-    "cCCCc......cCCCc",
-    ".cCCCc....cCCCc.",
-    ".cCWCCccccCCWCc.",
-    "..cCCWCCCWCCCc..",
-    "...ccCCCCCCcc...",
-    ".....cccccc.....",
-    "................",
-    "................",
-    "................",
-    "................"
-};
-
-static const char *const k_mici[16] = {      /* three mici and mustard */
-    "................",
-    "................",
-    "................",
-    "..MmmmmmmmmmM...",
-    ".MmMmmMmmMmmmM..",
-    "..MmmmmmmmmmM...",
-    "................",
-    "...MmmmmmmmmmM..",
-    "..MmmMmmMmmMmmM.",
-    "...MmmmmmmmmmM..",
-    "................",
-    "..MmmmmmmmmmM...",
-    ".MmMmmMmmMmmmMUU",
-    "..MmmmmmmmmmM.UU",
-    "................",
-    "................"
-};
-
-static const char *const k_seminte[16] = {      /* a bag of seminte (sunflower seeds) */
-    "................",
-    "...SwSwSwSwS....",
-    "...RRRRRRRRRr...",
-    "...RRRUUURRRr...",
-    "...RRUUBUURRr...",
-    "...RUUBBBUURr...",
-    "...RRUUBUURRr...",
-    "...RRRUUURRRr...",
-    "...RRRRGRRRRr...",
-    "...RRRGGRRRRr...",
-    "...RWRWRWRWRr...",
-    "...RRRRRRRRRr...",
-    "...SwSwSwSwSw...",
-    "....K..K..K.....",
-    "...K..K...K.K...",
-    "................"
-};
-
-static const char *const k_cozonac[16] = {      /* a slice of cozonac */
-    "................",
-    "................",
-    ".....cccccc.....",
-    "...ccCCCCCCcc...",
-    "..cCCCCCCCCCCc..",
-    ".cCCBBBBBBBCCCc.",
-    ".cCBCCCCCCCBCCc.",
-    ".cCBCBBBBBCBCCc.",
-    ".cCBCBCCCBCBCCc.",
-    ".cCBCBCBCBCBCCc.",
-    ".cCBCBBBCBCBCCc.",
-    ".cCBCCCCCBCBCCc.",
-    ".cCBBBBBBBCBCCc.",
-    ".cCCCCCCCCCCCCc.",
-    ".cccccccccccccc.",
-    "................"
-};
-
-/* Santa hat, facing right: the last row sits on the hairline */
-#define HAT_W 10
-#define HAT_H 8
-static const char *const k_hat[HAT_H] = {
-    ".WW.......",
-    "WWWr......",
-    ".WWRRr....",
-    "...RRRRr..",
-    "..rRRRRRR.",
-    ".rRRRRRRRR",
-    "WWWWWWWWWW",
-    "wWWWWWWWWw"
-};
-static const char *const k_hat_back[HAT_H] = {  /* seen from behind */
-    "....WW....",
-    "...WWWW...",
-    "....RR....",
-    "...rRRr...",
-    "..rRRRRr..",
-    ".rRRRRRRr.",
-    "WWWWWWWWWW",
-    "wWWWWWWWWw"
-};
-
-/* Make a new tile from a template (w = strlen of the rows). */
-static void make_tile(pw_ctile *t, const char *const *rows, int h)
+int pw_festive_rise(int tile)
 {
-    int w = (int)strlen(rows[0]);
-    pw_u8 *pix = (pw_u8 *)pw_arena_alloc((pw_u32)(w * h * 2));
-    pw_u8 *mask;
-    int x, y, c;
+    return (tile >= 0 && tile < 256) ? s_rise[tile] : 0;
+}
 
-    if (pix == NULL) return;
-    mask = pix + w * h;
+static pw_bool load_art(pw_ctile *t, const char *name, const pw_u8 *pal, pw_bool rot180)
+{
+    static pw_u8 buf[4 + 32 * 32 * 4];
+    char asset[40];
+    int idx, w, h, x, y, n, sx, sy;
+    const pw_u8 *p;
+    pw_u8 *pix;
+
+    asset[0] = '\0';
+    pw_strcat(asset, "ART/FESTIVE/", sizeof(asset));
+    pw_strcat(asset, name, sizeof(asset));
+    idx = Platform_AssetFind(asset);
+    if (idx < 0 || Platform_AssetSize(idx) > sizeof(buf)) return PW_FALSE;
+    Platform_LoadAsset(idx, buf, sizeof(buf));
+    w = pw_read_u16_le(buf);
+    h = pw_read_u16_le(buf + 2);
+    if (w <= 0 || h <= 0 || w > 16 || h > 32 || 4 + w * h * 4 > (int)sizeof(buf)) return PW_FALSE;
+    n = w * h;
+    pix = (pw_u8 *)pw_arena_alloc((pw_u32)(n * 2));
+    if (pix == NULL) return PW_FALSE;
     for (y = 0; y < h; y++) {
         for (x = 0; x < w; x++) {
-            c = rows[y][x] == '.' ? -1 : colour_index(rows[y][x]);
-            pix[y * w + x] = (pw_u8)(c < 0 ? 0 : c);
-            mask[y * w + x] = (pw_u8)(c < 0 ? 0 : 1);
+            sx = rot180 ? w - 1 - x : x;
+            sy = rot180 ? h - 1 - y : y;
+            p = buf + 4 + (sy * w + sx) * 4;
+            pix[n + y * w + x] = (pw_u8)(p[3] >= 128);
+            pix[y * w + x] = (pw_u8)(p[3] >= 128 ? nearest(pal, p[0], p[1], p[2]) : 0);
         }
     }
     t->w = (pw_u16)w;
     t->h = (pw_u16)h;
     t->pix = pix;
-    t->mask = mask;
-}
-
-static void make_tile_rot180(pw_ctile *t, const char *const *rows, int h)
-{
-    static char buf[16][17];
-    static const char *rp[16];
-    int w = (int)strlen(rows[0]);
-    int x, y;
-
-    for (y = 0; y < h; y++) {
-        for (x = 0; x < w; x++) buf[y][x] = rows[h - 1 - y][w - 1 - x];
-        buf[y][w] = '\0';
-        rp[y] = buf[y];
-    }
-    make_tile(t, rp, h);
+    t->mask = pix + n;
+    return PW_TRUE;
 }
 
 /* --------------------------------------------------------------- recolours */
@@ -344,21 +185,21 @@ static void recolour_hud(pw_u8 *page, const pw_u8 *pal, int x0, int y0, int w, i
 }
 
 /* HUD: replace the carrot icon with a cozonac slice */
-static void hud_cozonac(pw_u8 *page)
+static void hud_cozonac(pw_u8 *page, const pw_ctile *coz)
 {
     /* the carrot sits at about x 10..24, rows 160..181 of STATIC.SPR */
     const int x0 = 8, y0 = 160, w = 18, h = 22;
     int bg = page[(y0 + 1) * PW_SCREEN_W + x0];
     int x, y, c;
 
+    if (coz->w == 0) return;
     for (y = y0; y < y0 + h; y++) {
         for (x = x0; x < x0 + w; x++) page[y * PW_SCREEN_W + x] = (pw_u8)bg;
     }
-    for (y = 0; y < 16; y++) {
-        for (x = 0; x < 16; x++) {
-            if (k_cozonac[y][x] == '.') continue;
-            c = colour_index(k_cozonac[y][x]);
-            if (c >= 0) page[(y0 + 3 + y) * PW_SCREEN_W + x0 + 1 + x] = (pw_u8)c;
+    for (y = 0; y < coz->h && y < 16; y++) {
+        for (x = 0; x < coz->w && x < 16; x++) {
+            c = coz->mask[y * coz->w + x];
+            if (c) page[(y0 + 3 + y) * PW_SCREEN_W + x0 + 1 + x] = coz->pix[y * coz->w + x];
         }
     }
 }
@@ -420,6 +261,20 @@ static void back_patch(pw_u8 *page, const pw_u8 *pal, int cell, const pw_ctile *
         }
     }
     if (repl == NULL) return;
+    if (repl->h > 16) {
+        /* taller art: shrink it into the cell, standing on its bottom */
+        int nw = repl->w * 16 / repl->h, ox = (16 - nw) / 2, sx, sy;
+        for (y = 0; y < 16; y++) {
+            sy = y * repl->h / 16;
+            for (x = 0; x < nw; x++) {
+                sx = x * repl->w / nw;
+                if (repl->mask[sy * repl->w + sx]) {
+                    page[(cy + y) * PW_SCREEN_W + cx + ox + x] = repl->pix[sy * repl->w + sx];
+                }
+            }
+        }
+        return;
+    }
     for (y = 0; y < repl->h && y < 16; y++) {
         for (x = 0; x < repl->w && x < 16; x++) {
             if (repl->mask[y * repl->w + x]) {
@@ -436,6 +291,9 @@ static pw_s16 s_hat_x[MAX_FRAMES];      /* hat template origin in the frame */
 static pw_s16 s_hat_y[MAX_FRAMES];
 static signed char s_hat_dir[MAX_FRAMES];   /* 1 right, -1 left, 0 back */
 static int s_frames;
+static pw_ctile s_hat[2];                /* ART/FESTIVE/HAT, HAT_BACK (this level) */
+#define HAT_W (s_hat[0].w ? s_hat[0].w : 10)
+#define HAT_H (s_hat[0].h ? s_hat[0].h : 8)
 static int s_player_pal_ok;
 static pw_s16 s_frame_dx[MAX_FRAMES];   /* fat Santa frames are wider: draw shift */
 
@@ -626,22 +484,22 @@ static void study_player(pw_ctileset *set, const pw_u8 *pal, int linda)
 
 void pw_festive_draw_hat(pw_u8 *fb, const pw_rect *clip, int frame, int x, int y)
 {
-    const char *const *rows;
-    int dir, tx, ty, sx, px, py, c;
+    const pw_ctile *t;
+    int dir, tx, ty, sx, px, py;
 
     if (!s_active || s_style == PW_FESTIVE_OFF || !s_player_pal_ok) return;
     if (frame < 0 || frame >= s_frames || s_hat_dir[frame] == 2) return;
     dir = s_hat_dir[frame];
-    rows = dir == 0 ? k_hat_back : k_hat;
-    for (ty = 0; ty < HAT_H; ty++) {
-        for (tx = 0; tx < HAT_W; tx++) {
-            sx = dir == -1 ? HAT_W - 1 - tx : tx;           /* facing left: mirrored */
-            if (rows[ty][sx] == '.') continue;
+    t = &s_hat[dir == 0 ? 1 : 0];
+    if (t->w == 0) return;
+    for (ty = 0; ty < t->h; ty++) {
+        for (tx = 0; tx < t->w; tx++) {
+            sx = dir == -1 ? t->w - 1 - tx : tx;            /* facing left: mirrored */
+            if (!t->mask[ty * t->w + sx]) continue;
             px = x + s_hat_x[frame] + tx;
             py = y + s_hat_y[frame] + ty;
             if (px < clip->x || py < clip->y || px >= clip->x + clip->w || py >= clip->y + clip->h) continue;
-            c = colour_index(rows[ty][sx]);
-            if (c >= 0) fb[py * PW_SCREEN_W + px] = (pw_u8)c;
+            fb[py * PW_SCREEN_W + px] = t->pix[ty * t->w + sx];
         }
     }
 }
@@ -661,8 +519,11 @@ int pw_festive_style(void) { return s_style; }
 
 void pw_festive_new_game(pw_u32 random)
 {
+    (void)random;
     if (!s_active) return;
-    s_style = (random & 1) ? PW_FESTIVE_SANTA : PW_FESTIVE_HAT;
+    /* The Santa suit (PW_FESTIVE_SANTA) is turned off: everyone keeps the
+     * original clothes and wears a Santa hat. */
+    s_style = PW_FESTIVE_HAT;
 }
 
 void pw_festive_apply(pw_world *w)
@@ -671,6 +532,7 @@ void pw_festive_apply(pw_world *w)
     int set;
 
     s_player_pal_ok = 0;
+    memset(s_rise, 0, sizeof(s_rise));
     if (!s_active || !w->ok) return;
     for (i = 0; i < NUM_COLOURS; i++) {
         s_map[i] = (pw_u8)nearest(w->palette, k_colours[i].r, k_colours[i].g, k_colours[i].b);
@@ -683,22 +545,22 @@ void pw_festive_apply(pw_world *w)
         orig[2] = w->objects.tile[57];
         orig[3] = w->objects.tile[58];
         orig[4] = w->objects.tile[59];
-        make_tile(&w->objects.tile[35], k_clementine, 16);         /* thrown: clementines */
-        make_tile_rot180(&w->objects.tile[36], k_clementine, 16);
+        load_art(&w->objects.tile[35], "CLEMENTINE", w->palette, PW_FALSE);   /* thrown: clementines */
+        load_art(&w->objects.tile[36], "CLEMENTINE", w->palette, PW_TRUE);
         recolour_tile(&w->objects.tile[39], w->palette, 0, 99);     /* Fruit Shooter */
-        make_tile(&w->objects.tile[57], k_can, 16);                 /* holiday soda */
+        load_art(&w->objects.tile[57], "CAN", w->palette, PW_FALSE);          /* holiday soda */
         if (set == 3 || set == 4 || set == 10) {
-            make_tile(&w->objects.tile[56], k_sarmale, 16);         /* burger -> sarmale */
+            load_art(&w->objects.tile[56], "SARMALE", w->palette, PW_FALSE);  /* burger -> sarmale */
         }
         if (set == 10) {
-            make_tile(&w->objects.tile[58], k_cornulete, 16);       /* pickle -> cornulete */
+            load_art(&w->objects.tile[58], "CORNULETE", w->palette, PW_FALSE); /* pickle -> cornulete */
         } else if (set == 3 || set == 4) {
-            make_tile(&w->objects.tile[58], k_mici, 16);            /* ice cream -> mici */
+            load_art(&w->objects.tile[58], "MICI", w->palette, PW_FALSE);     /* ice cream -> mici */
         }
         if (set == 5 || set == 7 || set == 8) {
-            make_tile(&w->objects.tile[56], k_seminte, 16);         /* gem -> bag of seminte */
+            load_art(&w->objects.tile[56], "SEMINTE", w->palette, PW_FALSE);  /* gem -> bag of seminte */
         }
-        make_tile(&w->objects.tile[59], k_cozonac, 16);             /* carrot -> cozonac */
+        load_art(&w->objects.tile[59], "COZONAC", w->palette, PW_FALSE);      /* carrot -> cozonac */
         if (w->back != NULL) {                                      /* the same items in BACK*.SPR */
             back_patch(w->back, w->palette, 235, &orig[0], NULL, PW_TRUE, PW_FALSE);
             if (set == 3 || set == 4 || set == 10) {
@@ -708,12 +570,21 @@ void pw_festive_apply(pw_world *w)
             back_patch(w->back, w->palette, 237, &orig[2], &w->objects.tile[57], PW_FALSE, PW_FALSE);
             back_patch(w->back, w->palette, 239, &orig[4], &w->objects.tile[59], PW_FALSE, PW_FALSE);
         }
+        for (i = 0; i < (unsigned)w->objects.count && i < 256; i++) {
+            if (w->objects.tile[i].h > 16) s_rise[i] = (pw_u8)(w->objects.tile[i].h - 16);
+        }
     }
     if (w->hud != NULL) {
+        pw_ctile coz;
         recolour_hud(w->hud, w->palette, 246, 158, 28, 24);        /* HUD Fruit Shooter */
         recolour_hud(w->hud, w->palette, 20, 96, 20, 20);          /* (kept by the original) */
-        hud_cozonac(w->hud);
+        memset(&coz, 0, sizeof(coz));
+        load_art(&coz, "COZONAC", w->palette, PW_FALSE);
+        hud_cozonac(w->hud, &coz);
     }
+    memset(s_hat, 0, sizeof(s_hat));
+    load_art(&s_hat[0], "HAT", w->palette, PW_FALSE);
+    load_art(&s_hat[1], "HAT_BACK", w->palette, PW_FALSE);
     study_player(&w->player, w->palette, w->player_set == 1);
 }
 

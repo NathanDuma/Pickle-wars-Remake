@@ -760,7 +760,7 @@ static void open_menu_id(int ask)
         "Keyboard redefine", "Joystick", "Music & sound",
         "Language"                                  /* ours */
     };
-    static const char *const k_lang[3] = { "Automatic", "English", "Romanian" };
+    static const char *const k_lang[2] = { "English", "Romanian" };
     static const char *const k_diff[3] = { "Easy", "Medium", "Hard" };
     static const char *const k_sound[4] = {
         "Sound & music on", "Music off", "All sound off", "Choose new soundcard"
@@ -782,8 +782,8 @@ static void open_menu_id(int ask)
         set_menu("  OPTIONS", k_opts, 8);
         break;
     case ASK_LANGUAGE:
-        set_menu("LANGUAGE", k_lang, 3);
-        s_menu.sel = pw_lang_setting();
+        set_menu("LANGUAGE", k_lang, 2);
+        s_menu.sel = pw_lang_romanian() ? 1 : 0;
         break;
     case ASK_DIFFICULTY:
         set_menu("DIFFICULTY", k_diff, 3);
@@ -962,7 +962,7 @@ static void menu_done(int r)
         break;
     case ASK_LANGUAGE:
         if (r >= 0) {
-            pw_lang_set(r);
+            pw_lang_set(r == 1 ? PW_LANG_ROMANIAN : PW_LANG_ENGLISH);
             save_config();
             pw_world_reload_mail(&s_world);
         }

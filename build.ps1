@@ -35,8 +35,8 @@ foreach ($tool in @("python", "cmake", "ninja", "gcc")) {
 
 # --- data pack ----------------------------------------------------------------
 $pakStale = (Test-Path "data\pw.pak") -and
-    ((Get-ChildItem "tools\*.py", "lang\*\*.txt" -ErrorAction SilentlyContinue | Measure-Object -Property LastWriteTime -Maximum).Maximum -gt (Get-Item "data\pw.pak").LastWriteTime)
-if ($pakStale) { Write-Host "== Pack tools or translations changed since data\pw.pak was built: rebuilding it" -ForegroundColor Yellow }
+    ((Get-ChildItem "tools\*.py", "assets\lang\*\*.txt", "assets\*\*.png" -ErrorAction SilentlyContinue | Measure-Object -Property LastWriteTime -Maximum).Maximum -gt (Get-Item "data\pw.pak").LastWriteTime)
+if ($pakStale) { Write-Host "== Pack tools or assets changed since data\pw.pak was built: rebuilding it" -ForegroundColor Yellow }
 if ($Pak -or $pakStale -or -not (Test-Path "data\pw.pak")) {
     if (-not (Test-Path $GameDir)) {
         Fail "Game folder not found: $GameDir  (pass -GameDir `"C:\path\to\Pickle_Wars`")"

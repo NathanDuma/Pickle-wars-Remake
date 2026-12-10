@@ -4,6 +4,7 @@
 #include <string.h>
 #include "pw_world.h"
 #include "pw_lang.h"
+#include "pw_festive.h"
 #include "pw_spr.h"
 #include "pw_bytes.h"
 #include "pw_arena.h"
@@ -360,6 +361,20 @@ void pw_world_animate(pw_world *w, int *counter)
 
 /* Copy a 16x16 piece of the backdrop. Port of draw mode 1 (image 0xB44E):
  * source x = (cam_x*4 + screen x) mod 304, source y = cam_y*54/(2*maxy) + screen y. */
+/* An object tile in its cell. Festive art taller than the cell stands on
+ * the cell's bottom and reaches into the cell above, centred. */
+static void draw_object(pw_u8 *fb, const pw_rect *view, const pw_ctile *t, int v,
+                        int dx, int dy)
+{
+    int rise = pw_festive_rise(v);
+
+    if (rise > 0) {
+        dx += (16 - t->w) / 2;
+        dy -= rise;
+    }
+    pw_draw_ctile(fb, view, t, dx, dy);
+}
+
 static void draw_backdrop_cell(const pw_world *w, pw_u8 *fb, const pw_rect *view,
                                int cam_cell_x, int cam_cell_y, int dx, int dy)
 {
@@ -442,7 +457,7 @@ void pw_world_draw(const pw_world *w, pw_u8 *fb, int cam_cell_x, int cam_cell_y)
             } else if (mode == 3) {                 /* backdrop + compiled tile on top */
                 draw_backdrop_cell(w, fb, &view, cam_cell_x, cam_cell_y, dx, dy);
                 if (v < w->objects.count) {
-                    pw_draw_ctile(fb, &view, &w->objects.tile[v], dx, dy);
+                    draw_object(fb, &view, &w->objects.tile[v], v, dx, dy);
                 }
             }                                       /* mode 0: nothing */
         }
@@ -486,7 +501,7 @@ void pw_world_draw_front(const pw_world *w, pw_u8 *fb, int cam_cell_x, int cam_c
                 }
             } else if (mode == 0x30) {
                 if (v < w->objects.count) {
-                    pw_draw_ctile(fb, &view, &w->objects.tile[v], dx, dy);
+                    draw_object(fb, &view, &w->objects.tile[v], v, dx, dy);
                 }
             }
         }

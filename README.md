@@ -35,15 +35,25 @@ Cheats from the original: hold **E + L + M** for 20 carrots and 20 more vegetabl
 hold **A + R + C**, then type a level number and Enter to jump there, **F** to finish the level, or **L** to show the level number.
 
 **Christmas version:** from 1 December to 31 January (by the computer's date, Windows and Mac only) the game turns festive.
-Each new game picks at random between a Santa hat and the full Santa suit (Mrs. Claus for Linda). SaladShooters become
+The players keep their original clothes and wear a Santa hat. SaladShooters become
 Fruit Shooters, you throw clementines, carrots become cozonac, and the food is Romanian: sarmale, cornulete, mici and bags of
 seminte, plus a holiday soda can. The texts (messages, mail, help) change to match.
 `pickle.exe --festive` turns it on any time of year; `--no-festive` turns it off.
 
 **Romanian:** the whole game is translated into Romanian (menus, messages, mail, help, About, Ordering and all the cutscene
-captions), with ă â î ș ț added to the game's fonts. **Game options → Language** chooses Automatic (Romanian in the festive
-season, English the rest of the year), English or Romanian; the choice is saved in `CONFIG.PW1`. Holding Enter skips cutscenes.
-The translation lives in `lang/ro/` (see JOURNAL "Romanian"); `data\pw.pak` is rebuilt automatically when it changes.
+captions), with ă â î ș ț added to the game's fonts. The game starts in English;
+**Game options → Language** switches between English and Romanian, and the choice is saved in `CONFIG.PW1`. Holding Enter skips cutscenes.
+The translation lives in `assets/lang/ro/` (see JOURNAL "Romanian").
+
+## Our own assets (`assets/`)
+| Folder | What |
+|---|---|
+| `assets/festive/*.png` | Christmas sprites (clementine, soda can, sarmale, cornulete, mici, seminte, cozonac, Santa hat). Any 8-bit PNG up to 32x32; transparent pixels stay transparent; colours are matched to each level's palette in the game. |
+| `assets/lang/ro/*.txt` | Romanian texts (UTF-8). |
+
+`build.ps1` / `run.bat` pack them into `data\pw.pak` together with the game's own data, and rebuild the pak by themselves
+whenever a file in `assets\` or `tools\` changes, so editing a PNG and running `run.bat` is enough. No extra Python packages are needed
+(`tools/png.py` reads the PNGs).
 
 `pickle.exe --viewer` (or `run.bat -Viewer`) starts the **level viewer**: arrows scroll, PgUp/PgDn change level, Enter switches to the
 screen browser (Left/Right screen, Up/Down palette).
@@ -66,6 +76,8 @@ Building only needs Python. The PNG export tools (`spr2png`, `tiles2png`, `rende
 | `tools/render_level.py` | Renders a whole level to PNG from the extracted data |
 | `tools/funcmap.py` | Splits the unpacked EXE into functions and lists the globals/calls of each (static analysis) |
 | `tools/build_pak.py` | Packs all game archives into `data/pw.pak`, the only file the engine reads |
+| `tools/png.py` | Small PNG reader/writer used by the pak builder (no Pillow needed) |
+| `tools/lang_ro_build.py` | Builds the Romanian short-text table and mail files from the translation sources |
 | `tools/compare_trace.py` | Compares two per-frame game traces (ours vs another run or the original) |
 | `tools/cinematic.py` | Disassembles the cinematic scripts (`.C*`) |
 | `tools/spr2png.py` | Converts `.SPR` screens (sprite sheets, backdrops) to PNG with a given palette |
