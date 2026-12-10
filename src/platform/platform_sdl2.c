@@ -12,6 +12,7 @@
 #include "platform.h"
 #include "pak_mem.h"
 #include "../core/pw_game.h"
+#include "../core/pw_audio.h"
 
 static SDL_Window   *s_window;
 static SDL_Renderer *s_renderer;
@@ -19,6 +20,8 @@ static SDL_Texture  *s_texture;
 static pw_bool       s_quit;
 static Uint64        s_last_counter;
 static double        s_tick_accum;
+static SDL_AudioDeviceID s_audio;
+static int           s_audio_rate;
 
 /* ---------------------------------------------------------------- timing */
 
@@ -89,14 +92,201 @@ void Platform_SetCaption(const char *text)
 
 /* ----------------------------------------------------------------- input */
 
+/* typed characters for name entry */
+static int s_chars[32];
+static int s_nchars;
+static int s_scans[16];                 /* key-down scan codes (PC set 1) */
+static int s_nscans;
+static SDL_GameController *s_pad;
+static SDL_Joystick *s_joy;             /* a joystick SDL doesn't know as a controller */
+
+/* SDL (USB HID) scancode -> PC set-1 scan code, the codes the original's key
+ * table uses; 0 for keys the PC keyboard of 1993 doesn't have. */
+static int pc_scan(SDL_Scancode sc)
+{
+    static const unsigned char k_letters[26] = {      /* A..Z */
+        0x1E, 0x30, 0x2E, 0x20, 0x12, 0x21, 0x22, 0x23, 0x17, 0x24, 0x25, 0x26, 0x32,
+        0x31, 0x18, 0x19, 0x10, 0x13, 0x1F, 0x14, 0x16, 0x2F, 0x11, 0x2D, 0x15, 0x2C
+    };
+    if (sc >= SDL_SCANCODE_A && sc <= SDL_SCANCODE_Z) return k_letters[sc - SDL_SCANCODE_A];
+    if (sc >= SDL_SCANCODE_1 && sc <= SDL_SCANCODE_0) return 0x02 + (sc - SDL_SCANCODE_1);
+    if (sc >= SDL_SCANCODE_F1 && sc <= SDL_SCANCODE_F10) return 0x3B + (sc - SDL_SCANCODE_F1);
+    switch (sc) {
+    case SDL_SCANCODE_ESCAPE:       return 0x01;
+    case SDL_SCANCODE_MINUS:        return 0x0C;
+    case SDL_SCANCODE_EQUALS:       return 0x0D;
+    case SDL_SCANCODE_BACKSPACE:    return 0x0E;
+    case SDL_SCANCODE_TAB:          return 0x0F;
+    case SDL_SCANCODE_LEFTBRACKET:  return 0x1A;
+    case SDL_SCANCODE_RIGHTBRACKET: return 0x1B;
+    case SDL_SCANCODE_RETURN:       return 0x1C;
+    case SDL_SCANCODE_KP_ENTER:     return 0x1C;
+    case SDL_SCANCODE_LCTRL:        return 0x1D;
+    case SDL_SCANCODE_RCTRL:        return 0x1D;
+    case SDL_SCANCODE_SEMICOLON:    return 0x27;
+    case SDL_SCANCODE_APOSTROPHE:   return 0x28;
+    case SDL_SCANCODE_GRAVE:        return 0x29;
+    case SDL_SCANCODE_LSHIFT:       return 0x2A;
+    case SDL_SCANCODE_BACKSLASH:    return 0x2B;
+    case SDL_SCANCODE_COMMA:        return 0x33;
+    case SDL_SCANCODE_PERIOD:       return 0x34;
+    case SDL_SCANCODE_SLASH:        return 0x35;
+    case SDL_SCANCODE_RSHIFT:       return 0x36;
+    case SDL_SCANCODE_KP_MULTIPLY:  return 0x37;
+    case SDL_SCANCODE_LALT:         return 0x38;
+    case SDL_SCANCODE_RALT:         return 0x38;
+    case SDL_SCANCODE_SPACE:        return 0x39;
+    case SDL_SCANCODE_CAPSLOCK:     return 0x3A;
+    case SDL_SCANCODE_NUMLOCKCLEAR: return 0x45;
+    case SDL_SCANCODE_SCROLLLOCK:   return 0x46;
+    case SDL_SCANCODE_HOME:         return 0x47;
+    case SDL_SCANCODE_KP_7:         return 0x47;
+    case SDL_SCANCODE_UP:           return 0x48;
+    case SDL_SCANCODE_KP_8:         return 0x48;
+    case SDL_SCANCODE_PAGEUP:       return 0x49;
+    case SDL_SCANCODE_KP_9:         return 0x49;
+    case SDL_SCANCODE_KP_MINUS:     return 0x4A;
+    case SDL_SCANCODE_LEFT:         return 0x4B;
+    case SDL_SCANCODE_KP_4:         return 0x4B;
+    case SDL_SCANCODE_KP_5:         return 0x4C;
+    case SDL_SCANCODE_RIGHT:        return 0x4D;
+    case SDL_SCANCODE_KP_6:         return 0x4D;
+    case SDL_SCANCODE_KP_PLUS:      return 0x4E;
+    case SDL_SCANCODE_END:          return 0x4F;
+    case SDL_SCANCODE_KP_1:         return 0x4F;
+    case SDL_SCANCODE_DOWN:         return 0x50;
+    case SDL_SCANCODE_KP_2:         return 0x50;
+    case SDL_SCANCODE_PAGEDOWN:     return 0x51;
+    case SDL_SCANCODE_KP_3:         return 0x51;
+    case SDL_SCANCODE_INSERT:       return 0x52;
+    case SDL_SCANCODE_KP_0:         return 0x52;
+    case SDL_SCANCODE_DELETE:       return 0x53;
+    case SDL_SCANCODE_KP_PERIOD:    return 0x53;
+    case SDL_SCANCODE_F11:          return 0x57;
+    case SDL_SCANCODE_F12:          return 0x58;
+    default:                        return 0;
+    }
+}
+
+static void open_pad(int index)
+{
+    if (s_pad != NULL || s_joy != NULL) return;
+    if (SDL_IsGameController(index)) {
+        s_pad = SDL_GameControllerOpen(index);
+    } else {
+        s_joy = SDL_JoystickOpen(index);
+    }
+}
+
+static void push_char(int c)
+{
+    if (s_nchars < 32) s_chars[s_nchars++] = c;
+}
+
 static void pump_events(void)
 {
     SDL_Event e;
+    const char *t;
+
     while (SDL_PollEvent(&e)) {
         if (e.type == SDL_QUIT) {
             s_quit = PW_TRUE;
+        } else if (e.type == SDL_TEXTINPUT) {
+            for (t = e.text.text; *t != '\0'; t++) {
+                if ((unsigned char)*t >= 32 && (unsigned char)*t < 127) push_char(*t);
+            }
+        } else if (e.type == SDL_CONTROLLERDEVICEADDED || e.type == SDL_JOYDEVICEADDED) {
+            open_pad(e.cdevice.which);
+        } else if (e.type == SDL_CONTROLLERDEVICEREMOVED) {
+            if (s_pad != NULL &&
+                SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(s_pad)) == e.cdevice.which) {
+                SDL_GameControllerClose(s_pad);
+                s_pad = NULL;
+            }
+        } else if (e.type == SDL_JOYDEVICEREMOVED) {
+            if (s_joy != NULL && SDL_JoystickInstanceID(s_joy) == e.jdevice.which) {
+                SDL_JoystickClose(s_joy);
+                s_joy = NULL;
+            }
+        } else if (e.type == SDL_KEYDOWN) {
+            if (!e.key.repeat && s_nscans < 16) {
+                int pc = pc_scan(e.key.keysym.scancode);
+                if (pc != 0) s_scans[s_nscans++] = pc;
+            }
+            if (e.key.keysym.sym == SDLK_BACKSPACE) push_char(8);
+            else if (e.key.keysym.sym == SDLK_RETURN || e.key.keysym.sym == SDLK_KP_ENTER) push_char(13);
+            else if (e.key.keysym.sym == SDLK_ESCAPE) push_char(27);
         }
     }
+}
+
+int Platform_GetChar(void)
+{
+    int c;
+    int i;
+
+    if (s_nchars == 0) return 0;
+    c = s_chars[0];
+    for (i = 1; i < s_nchars; i++) s_chars[i - 1] = s_chars[i];
+    s_nchars--;
+    return c;
+}
+
+int Platform_GetScan(void)
+{
+    int c;
+    int i;
+
+    if (s_nscans == 0) return 0;
+    c = s_scans[0];
+    for (i = 1; i < s_nscans; i++) s_scans[i - 1] = s_scans[i];
+    s_nscans--;
+    return c;
+}
+
+pw_bool Platform_KeyHeld(int scan)
+{
+    const Uint8 *k = SDL_GetKeyboardState(NULL);
+    int i;
+
+    for (i = 0; i < SDL_NUM_SCANCODES; i++) {
+        if (k[i] && pc_scan((SDL_Scancode)i) == scan) return PW_TRUE;
+    }
+    return PW_FALSE;
+}
+
+/* the original: 50 % of the centre value either way is the dead zone */
+#define AXIS_DEAD 16384
+
+pw_u32 Platform_Joystick(void)
+{
+    pw_u32 b = 0;
+    int x;
+    int y;
+
+    if (s_pad != NULL) {
+        x = SDL_GameControllerGetAxis(s_pad, SDL_CONTROLLER_AXIS_LEFTX);
+        y = SDL_GameControllerGetAxis(s_pad, SDL_CONTROLLER_AXIS_LEFTY);
+        if (x < -AXIS_DEAD || SDL_GameControllerGetButton(s_pad, SDL_CONTROLLER_BUTTON_DPAD_LEFT)) b |= PW_BTN_LEFT;
+        if (x > AXIS_DEAD || SDL_GameControllerGetButton(s_pad, SDL_CONTROLLER_BUTTON_DPAD_RIGHT)) b |= PW_BTN_RIGHT;
+        if (y < -AXIS_DEAD || SDL_GameControllerGetButton(s_pad, SDL_CONTROLLER_BUTTON_DPAD_UP)) b |= PW_BTN_UP;
+        if (y > AXIS_DEAD || SDL_GameControllerGetButton(s_pad, SDL_CONTROLLER_BUTTON_DPAD_DOWN)) b |= PW_BTN_DOWN;
+        if (SDL_GameControllerGetButton(s_pad, SDL_CONTROLLER_BUTTON_A)) b |= PW_BTN_JUMP;
+        if (SDL_GameControllerGetButton(s_pad, SDL_CONTROLLER_BUTTON_B) ||
+            SDL_GameControllerGetButton(s_pad, SDL_CONTROLLER_BUTTON_X)) b |= PW_BTN_FIRE;
+        if (SDL_GameControllerGetButton(s_pad, SDL_CONTROLLER_BUTTON_START)) b |= PW_BTN_ENTER;
+        if (SDL_GameControllerGetButton(s_pad, SDL_CONTROLLER_BUTTON_BACK)) b |= PW_BTN_ESCAPE;
+    } else if (s_joy != NULL) {
+        x = SDL_JoystickNumAxes(s_joy) > 0 ? SDL_JoystickGetAxis(s_joy, 0) : 0;
+        y = SDL_JoystickNumAxes(s_joy) > 1 ? SDL_JoystickGetAxis(s_joy, 1) : 0;
+        if (x < -AXIS_DEAD) b |= PW_BTN_LEFT;
+        if (x > AXIS_DEAD) b |= PW_BTN_RIGHT;
+        if (y < -AXIS_DEAD) b |= PW_BTN_UP;
+        if (y > AXIS_DEAD) b |= PW_BTN_DOWN;
+        if (SDL_JoystickGetButton(s_joy, 0)) b |= PW_BTN_JUMP;     /* port 0x201 bit 0x10 */
+        if (SDL_JoystickGetButton(s_joy, 1)) b |= PW_BTN_FIRE;     /* bit 0x20 */
+    }
+    return b;
 }
 
 pw_u32 Platform_GetInput(void)
@@ -118,6 +308,15 @@ pw_u32 Platform_GetInput(void)
     if (k[SDL_SCANCODE_RETURN] || k[SDL_SCANCODE_KP_ENTER]) b |= PW_BTN_ENTER;
     if (k[SDL_SCANCODE_ESCAPE])   b |= PW_BTN_ESCAPE;
     if (k[SDL_SCANCODE_S])        b |= PW_BTN_SOUND;
+    if (k[SDL_SCANCODE_Y])        b |= PW_BTN_YES;
+    if (k[SDL_SCANCODE_N])        b |= PW_BTN_NO;
+    if (k[SDL_SCANCODE_EQUALS] || k[SDL_SCANCODE_KP_PLUS])  b |= PW_BTN_FASTER;
+    if (k[SDL_SCANCODE_MINUS] || k[SDL_SCANCODE_KP_MINUS])  b |= PW_BTN_SLOWER;
+    if (k[SDL_SCANCODE_Q])        b |= PW_BTN_QUIT;
+    /* the original: H or any of F1..F10 open the help */
+    if (k[SDL_SCANCODE_H] || k[SDL_SCANCODE_F1] || k[SDL_SCANCODE_F2] || k[SDL_SCANCODE_F3] ||
+        k[SDL_SCANCODE_F4] || k[SDL_SCANCODE_F5] || k[SDL_SCANCODE_F6] || k[SDL_SCANCODE_F7] ||
+        k[SDL_SCANCODE_F8] || k[SDL_SCANCODE_F9] || k[SDL_SCANCODE_F10]) b |= PW_BTN_HELP;
     return b;
 }
 
@@ -134,22 +333,126 @@ int Platform_AssetFind(const char *name)      { return pak_find(name); }
 pw_u32 Platform_AssetSize(int i)              { return pak_size(i); }
 pw_u32 Platform_LoadAsset(int i, void *dst, pw_u32 max) { return pak_load(i, dst, max); }
 
-/* ------------------------------------------------------- audio / saves (TODO) */
+/* ----------------------------------------------------------------- audio */
 
-void Platform_PlaySFX(int id)                 { (void)id; }
-void Platform_PlayMusic(int id, pw_bool loop) { (void)id; (void)loop; }
-void Platform_StopMusic(void)                 { }
-
-pw_bool Platform_SaveWrite(int slot, const void *buf, pw_u32 len)
+static void SDLCALL audio_callback(void *user, Uint8 *stream, int len)
 {
-    (void)slot; (void)buf; (void)len;
-    return PW_FALSE;
+    (void)user;
+    pw_audio_render((pw_s16 *)stream, len / 2, s_audio_rate);
 }
 
-pw_u32 Platform_SaveRead(int slot, void *buf, pw_u32 max_len)
+static void open_audio(void)
 {
-    (void)slot; (void)buf; (void)max_len;
-    return 0;
+    SDL_AudioSpec want;
+    SDL_AudioSpec have;
+
+    SDL_zero(want);
+    want.freq = 44100;
+    want.format = AUDIO_S16SYS;
+    want.channels = 1;
+    want.samples = 512;
+    want.callback = audio_callback;
+    s_audio = SDL_OpenAudioDevice(NULL, 0, &want, &have, SDL_AUDIO_ALLOW_FREQUENCY_CHANGE);
+    if (s_audio == 0) {
+        fprintf(stderr, "no audio: %s\n", SDL_GetError());
+        return;
+    }
+    s_audio_rate = have.freq;
+    SDL_PauseAudioDevice(s_audio, 0);
+}
+
+void Platform_AudioLock(pw_bool lock)
+{
+    if (s_audio == 0) {
+        return;
+    }
+    if (lock) {
+        SDL_LockAudioDevice(s_audio);
+    } else {
+        SDL_UnlockAudioDevice(s_audio);
+    }
+}
+
+/* ----------------------------------------------------------------- music */
+/* Windows: the built-in General MIDI synth through winmm. Elsewhere: silent
+ * for now (a soft synth can come later). */
+#ifdef _WIN32
+#include <windows.h>
+#include <mmsystem.h>
+static HMIDIOUT s_midi;
+static pw_bool  s_midi_tried;
+
+void Platform_MidiOut(pw_u32 msg)
+{
+    if (!s_midi_tried) {
+        s_midi_tried = PW_TRUE;
+        if (midiOutOpen(&s_midi, MIDI_MAPPER, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR) {
+            s_midi = NULL;
+        }
+    }
+    if (s_midi != NULL) {
+        midiOutShortMsg(s_midi, (DWORD)msg);
+    }
+}
+
+static void close_midi(void)
+{
+    if (s_midi != NULL) {
+        midiOutReset(s_midi);
+        midiOutClose(s_midi);
+        s_midi = NULL;
+    }
+}
+#else
+void Platform_MidiOut(pw_u32 msg) { (void)msg; }
+static void close_midi(void) { }
+#endif
+
+/* ----------------------------------------------------------------- saves (TODO) */
+
+
+/* files live in the per-user folder SDL picks (on Windows
+ * %APPDATA%\\Redwood\\PickleWars\\) */
+static void file_path(const char *name, char *out, size_t max)
+{
+    static char *base;
+
+    if (base == NULL) {
+        base = SDL_GetPrefPath("Redwood", "PickleWars");
+    }
+    out[0] = '\0';
+    if (base != NULL) {
+        SDL_strlcpy(out, base, max);
+    }
+    SDL_strlcat(out, name, max);
+}
+
+pw_bool Platform_FileWrite(const char *name, const void *buf, pw_u32 len)
+{
+    char path[512];
+    FILE *f;
+    pw_bool ok;
+
+    file_path(name, path, sizeof(path));
+    f = fopen(path, "wb");
+    if (f == NULL) return PW_FALSE;
+    ok = (fwrite(buf, 1, len, f) == len);
+    fclose(f);
+    return ok;
+}
+
+pw_u32 Platform_FileRead(const char *name, void *buf, pw_u32 max_len)
+{
+    char path[512];
+    FILE *f;
+    size_t n;
+
+    file_path(name, path, sizeof(path));
+    f = fopen(path, "rb");
+    if (f == NULL) return 0;
+    n = fread(buf, 1, max_len, f);
+    fclose(f);
+    return (pw_u32)n;
 }
 
 /* ------------------------------------------------------------------ main */
@@ -210,7 +513,7 @@ int main(int argc, char **argv)
     if (!open_pak(pak)) {
         return 1;
     }
-    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) != 0) {
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER) != 0) {
         fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
         return 1;
     }
@@ -226,6 +529,8 @@ int main(int argc, char **argv)
     s_texture = SDL_CreateTexture(s_renderer, SDL_PIXELFORMAT_ARGB8888,
                                   SDL_TEXTUREACCESS_STREAMING, PW_SCREEN_W, PW_SCREEN_H);
 
+    SDL_StartTextInput();
+    open_audio();
     if (!pw_game_init()) {
         fprintf(stderr, "Game init failed (pack has no screens or palettes?)\n");
         return 1;
@@ -244,6 +549,10 @@ int main(int argc, char **argv)
         }
     }
 
+    close_midi();
+    if (s_audio != 0) {
+        SDL_CloseAudioDevice(s_audio);
+    }
     SDL_DestroyTexture(s_texture);
     SDL_DestroyRenderer(s_renderer);
     SDL_DestroyWindow(s_window);

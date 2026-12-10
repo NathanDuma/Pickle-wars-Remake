@@ -41,12 +41,38 @@ pw_u32 Platform_AssetSize(int index);
 pw_u32 Platform_LoadAsset(int index, void *dst, pw_u32 max_size);
 
 /* ---- Audio (stubs for now) ---------------------------------------------- */
-void Platform_PlaySFX(int id);
-void Platform_PlayMusic(int id, pw_bool loop);
-void Platform_StopMusic(void);
+/* Audio: the platform pulls samples with pw_audio_render() from its audio
+ * thread; the core brackets its calls into pw_audio with this lock. */
+void Platform_AudioLock(pw_bool lock);
 
-/* ---- Saves (stubs for now) ---------------------------------------------- */
-pw_bool Platform_SaveWrite(int slot, const void *buf, pw_u32 len);
-pw_u32  Platform_SaveRead(int slot, void *buf, pw_u32 max_len);
+/* One MIDI short message: status | data1 << 8 | data2 << 16 (General MIDI).
+ * Called from the game thread at the 120 Hz tick rate. */
+void Platform_MidiOut(pw_u32 msg);
+
+/* ---- Files the game writes (saves, high scores, config) ------------------ */
+/* `name` is the original DOS name, e.g. "SAVE3.PW1", "HIGH.PW1".
+ * Read returns bytes read (0 = missing). */
+pw_bool Platform_FileWrite(const char *name, const void *buf, pw_u32 len);
+pw_u32  Platform_FileRead(const char *name, void *buf, pw_u32 max_len);
+
+/* ---- Typed characters (name entry) --------------------------------------- */
+/* Next typed character: printable ASCII, 8 = backspace, 13 = Enter,
+ * 27 = Esc, or 0 when none is waiting. */
+int Platform_GetChar(void);
+
+/* ---- Raw keys (cheats, keyboard redefine) -------------------------------- */
+/* Keys are named by their PC (set 1) scan codes, as the original's key table
+ * DS:92E4 + scancode: 0x1E = A, 0x13 = R, 0x2E = C, 0x12 = E, 0x26 = L,
+ * 0x32 = M, 0x48 = Up, 0x39 = Space, ... (pw_keys.h). */
+pw_bool Platform_KeyHeld(int scan);
+
+/* Next key pressed as a scan code, or 0 when none is waiting. */
+int Platform_GetScan(void);
+
+/* ---- Joystick ------------------------------------------------------------ */
+/* The first game controller / joystick as PW_BTN_* bits (stick or d-pad =
+ * LEFT/RIGHT/UP/DOWN with a 50 % dead zone like the original, first button =
+ * JUMP, second = FIRE, Start = ENTER, Back = ESCAPE), 0 if there is none. */
+pw_u32 Platform_Joystick(void);
 
 #endif /* PW_PLATFORM_H */

@@ -53,6 +53,73 @@ static int level_key(int asset)
     return e * 100 + n;
 }
 
+/* f_027F4: which player sprite set (.10 or .11) a level uses (DS:0414 in PW1,
+ * DS:040C in PW2/PW3), from the switch at the start of each level. */
+int pw_world_player_set(int episode, int number)
+{
+    /* PW3: levels 0..13 from its jump table, later levels use .10 */
+    static const signed char k_pw3[14] = { 1, 0, 1, 0, 0, 0, 1, 1, 0, 1, 0, 1, 0, 1 };
+
+    if (episode == 1) return number >= 7 ? 1 : 0;        /* 0..6 -> .10 */
+    if (episode == 2) return number <= 7 ? 1 : 0;        /* 0..7 -> .11 */
+    return (number >= 0 && number < 14) ? k_pw3[number] : 0;
+}
+
+int pw_world_mails_per_level(int episode)
+{
+    return episode == 1 ? 6 : 4;                         /* DS:02FA capped at 5 / 3 */
+}
+
+/* f_028BD (0x3297): the .15 file is read as lines; level n uses its block of
+ * mails x 14 lines (84 in PW1, 56 in PW2/PW3) when the file is long enough,
+ * otherwise PW1 uses lines 84..167 (PW2/PW3 do something odd that their
+ * files never need), otherwise nothing. */
+static void load_mail(pw_world *w, int idx)
+{
+    pw_u8 *raw;
+    pw_u32 len;
+    pw_u32 i;
+    int line;
+    int col;
+    int first;
+    int count;
+    int block;
+
+    memset(w->mail, 0, sizeof(w->mail));
+    raw = pw_asset_load(idx, &len);
+    if (raw == NULL) {
+        return;
+    }
+    count = 0;
+    for (i = 0; i < len; i++) {
+        if (raw[i] == '\n') count++;
+    }
+    if (len > 0 && raw[len - 1] != '\n') count++;
+    block = pw_world_mails_per_level(w->episode) * 14;
+    if ((w->number + 1) * block - 1 <= count) {
+        first = w->number * block;
+    } else if (count >= PW_MAIL_LINES - 1 && w->episode == 1) {
+        first = PW_MAIL_LINES;
+    } else {
+        return;
+    }
+    line = 0;
+    col = 0;
+    for (i = 0; i < len; i++) {
+        if (raw[i] == '\n') {
+            line++;
+            col = 0;
+            continue;
+        }
+        if (raw[i] == '\r' || line < first || line >= first + block) {
+            continue;
+        }
+        if (col < PW_MAIL_LINE_LEN - 1) {
+            w->mail[line - first][col++] = (char)raw[i];
+        }
+    }
+}
+
 int pw_world_list_levels(void)
 {
     int i;
@@ -208,7 +275,10 @@ pw_bool pw_world_load(pw_world *w, int index)
         idx = pw_asset_find2(entry, "PW.ARC", NULL);
     }
     load_ctiles(&w->objects, idx);
-    load_ctiles(&w->player, pw_asset_find2(w->episode == 1 ? "PW1.10.CT" : "PW.10.CT", arc_a, NULL));
+    w->player_set = pw_world_player_set(w->episode, w->number);
+    load_ctiles(&w->player, pw_asset_find2(w->episode == 1
+                                           ? (w->player_set ? "PW1.11.CT" : "PW1.10.CT")
+                                           : (w->player_set ? "PW.11.CT" : "PW.10.CT"), arc_a, NULL));
     load_ctiles(&w->sprites, pw_asset_find2(w->episode == 1 ? "PW1.12.CT" : "PW.12.CT", arc_a, NULL));
 
     entry[0] = '\0';
@@ -219,6 +289,19 @@ pw_bool pw_world_load(pw_world *w, int index)
     if (idx >= 0) {
         Platform_LoadAsset(idx, w->palette, PW_PALETTE_BYTES);
     }
+    entry[0] = '\0';
+    pw_strcat(entry, w->episode == 1 ? "PW1.FT0" : "PW.FT0", sizeof(entry));
+    idx = pw_asset_find2(entry, mis, NULL);
+    if (idx >= 0) {
+        raw = pw_asset_load(idx, &len);
+        pw_font_parse(&w->font, raw, len);
+    }
+    entry[0] = '\0';
+    pw_strcat(entry, "PW", sizeof(entry));
+    pw_strcat_int(entry, w->episode, sizeof(entry));
+    pw_strcat(entry, ".15", sizeof(entry));
+    load_mail(w, pw_asset_find2(entry, mis, NULL));
+
     w->ok = (w->hud != NULL && w->back != NULL && w->drop != NULL);
     return w->ok;
 }

@@ -478,3 +478,275 @@ Read end to end, then ported to `src/core/pw_monsters.c`. Order inside one call:
 - Digitized voices (`0x266:0x2A32` calls), the speech-bubble text for type 2 and the +5000 message text (need the message/font code).
 - The type-1 drop: when a spawner's timer wraps it adds a type-2 creature; spawners with `aux` < 3 only. `aux` for spawners is never set by the original
   (whatever was in memory); we use 0.
+
+## 2026-12-09 (evening) — Phase 5: font, HUD, message boxes, mail, speech bubbles
+
+### Font (`PW1.FT0` / `PW.FT0`) — `src/core/pw_font.c`
+- Text routine `f_0640E` = moveto(x,y) + draw; glyph routine `f_161AA`. Layout: 2-byte header (`02 08`), widths[96] at +2,
+  row counts[96] at +98, 96 × 16-byte bitmaps at +194 (`width/8+1` bytes per row, MSB left). Chars 0x20..0x7F, 0x7F escapes the next byte.
+- **Glyphs are drawn upward from the cursor**: the cursor y is the baseline (bottom row). Lowercase glyphs have 6 rows, capitals 8,
+  so bottom alignment is what makes "Level 1" line up — confirmed against the user's DOSBox screenshot (HUD digit rows 166..173 for y=173).
+- `f_163C0` = text width (sum of widths), `f_1615E` = text height (max row count).
+- BGI-like conventions in this EXE: `bar`/`rectangle` take **(x1, x2, y1, y2)**; `putimage` (`f_197A1`) draws upward from the cursor too and
+  **skips colour 0** (transparent). `rectangle` (`f_164A5`) uses a pen `[40DA]` rows × `[40DC]` cols set by `f_16534`.
+
+### HUD (`0xD707`, `0xDDEA`, `0xDCDE`, `0xDB46`) and title (`0x3693`)
+- Box colour 0x83, text colour 0x88. Carrots: box x 30..62, text (32,173). Ammo: box 270..302, text (272,173). Score: box 76..143, text (78,173).
+  Box y 164..177. "Level N" (DS:09F0 + itoa(level+1)) at (130,18) in 0x88.
+
+### Message box `0x1B3F` (messages −1..−3 and the mail machines)
+- Grows in 6 steps: size (k+2)·20 × (k+2)·18 (final 140×126), anchor −8/−8 each step, clamped to x ≥ 16, x ≤ 0x134−w−4, y ≥ 24, y ≤ 0x9C−h−4.
+  Anchor = player screen pos (DS:6B7C/6BA6) for messages; for a mail machine (type 2) = ((mx−camx)·8+12, (my−camy−3)·8+20).
+- Fill 0x10, bands 0x11/0x12/0x13 two rows each at top and bottom (darkest at the edge). Text colour 0, lines at (x+4, y+14+8i).
+- Message texts: far-pointer table DS:0322, 12 lines per message (3 messages). Then delay(150) and wait for a key.
+- **Mail**: lines come from `PW1.15` (`PW2.15`, `PW3.15` in PW.MIS): 84 lines per level = 6 mails × 14 lines; `f_028BD` copies level n's block
+  (or lines 84..167 if the file is too short). DS:02FA picks the next mail (reset per level, stops at the 6th).
+  After the box: sound 9, burst at the machine (`DS:0426`), +200 popup at player cell (x+1, y−7), and the machine is removed (`f_0DAA7`).
+  The monster loop index steps back afterwards. Implemented.
+
+### Speech bubble `0x5092` (the "digitized voice" calls `0x266:0x2A32`)
+- Bubble image and 26 letter images are **captured from STATIC.SPR at load** (`0x419E`): letters 6×6 at (16+6n, 24..29), bubble 92×51 at (16..107, 32..82).
+- Position: x = clamp(scr_x−30, 0, 0xD4), bottom = clamp(scr_y−32, 0x46, 0x9C). Lines at (x+16, b−36), (x+2, b−28), (x+16, b−20);
+  space advances 4, a letter 6. Waits for **Enter** (key table +1Ch).
+- Uses: RATS/NO SALAD (no ammo, once per run DS:03D8), OUCH (first hit, once DS:03D6), OOPS I HIT A MAIL MACHINE, OOPS I DESTROYED MY MAIL,
+  YIKES (falling off the map, then the death path, sound 18).
+
+### Text window `0x70C1` + frame `0x64D2` (the +5000 bonus, later the menus)
+- Width = widest line + widest average char width; height = min(n,10)·line_h + line_h/2; centred at ((319−15−w)/2, (199−15−h)/2).
+- Frame style d=2: fill 0x40, rectangle at 3d with pen 2d in 0xFB, rectangles at 4d and d with pen d in 0xFE, bevel lines in 0xF8.
+  Text 0xFE at (x + avg/2 + 2, y + (i+1−top)·line_h). Up/Down/PgUp/PgDn scroll, Enter closes (waits for release).
+- Bonus text: DS:3D4A → 4 lines "Aha! That was the last / of those pesky junk mail / machines!  You get a / Bonus of 5,000 points!".
+
+### Engine
+- `pw_items` now has a message queue (`pw_items_post`); `pw_play` shows them one at a time as **modals** (no game frames run, like the original).
+  Death and falling restart the level once the modals are closed.
+- Headless script digits `1`..`7` queue test messages (`pw_play_debug_post`).
+- Tests: every modal rendered (`extracted/phase5_modals.png`), ASAN/UBSan run through all modals + 700 frames of play: clean. Strict C89 gcc+clang: clean.
+
+## 2026-12-09 (night) — Phase 5: door slide, warp flash, death
+
+- **`delay(n)` (`0x5EE:0xA2`, image 0x5F82) counts 120 Hz timer ticks** (`DS:00A8`), not milliseconds. So the message box
+  holds for 150 ticks (1.25 s) before it takes a key, and the door waits 20 ticks (1/6 s) between steps. Fixed both.
+- **Door** (`0xDFEF..0xE0EF`): after the collision is cleared and sound 13 plays, the overlay is stripped in 5 steps
+  with `delay(20)` + a full redraw (`0xB57E`) after steps 0..3, then the cell below the last step. Ported as
+  `pw_items_door_step()`; the game loop runs no frames while it slides (≈ 0.67 s), like the original.
+- **Warp** (`f_01E91`): marks warp n used (`DS:8B06+2n`, not ported, never read), sound 13, then **10 steps of 8 ticks** of palette flashing on
+  colours 1..39, then the move. Off-by-one quirks reproduced: the white buffer is filled from its 2nd byte but sent from its 1st,
+  so colour 1 is (R of colour 0, 63, 63); odd steps copy the palette one colour too high (colour k shows colour k−1);
+  and the final restore only sets colours 0..38, so **colour 39 keeps colour 38's value after a warp** until the palette is reloaded.
+- **Death**: there is no death animation. Dying (`DS:06E0`) sets `DS:0418`, and the main loop (`0xBD99`) calls the level restart
+  (`f_03693`) at the top of the next iteration, which restores score/carrots/ammo from the level start. Falling off shows "YIKES" first.
+- Tests: debug digit `8` starts warp 0 (flash frames: white, shifted, then the new place — checked visually). Stress harness over
+  all 42 levels × 400 frames drawing the HUD, mail boxes, bubbles and text windows each time a message is queued: ASAN/UBSan clean.
+- Note for PW2/PW3: `PW2.15` has 841 lines (10 levels of mail) for 15 levels; under PW1's rule levels 10..14 would show lines 84..167.
+  Check PW2.EXE's loader before trusting that.
+
+## 2026-12-10 — Phase 6: sound effects and music
+
+### Sound effects (`f_0E0F3`, timer ISR `0x1A39`, loaders `f_04623` / `f_06100`)
+- Two paths. **Digitized** (DIGPAK present, `DS:009A`): sound id n plays `PW1.Xn` — raw **unsigned 8-bit mono PCM, 8000 Hz**
+  (rate 0x1F40 set at load). Files exist for 1,3,4,5,7,9,13,14,18; larger than 0x7D00 bytes would be skipped.
+  One voice: a new sound is dropped while a playing one has higher priority (`DS:6B6A`), otherwise it replaces it.
+- **PC speaker**: ids without a sample (or no DIGPAK) play entry n−1 of `PW1.8`, an Apogee-style **"SND\0" bank**:
+  header (`SND\0`, u16 size, u16 count = 24, ...), 16-byte entries {u16 offset, u8 priority, u8 rate, char name[12]}
+  (GRUZZLE, FOOTSTEP, JUMP, NEWLEVEL, SLIME, ENDLEVEL, KEYDONE, ... WARP2, BEGINGAME, BONKHEAD, ...).
+  Data: one u16 PIT divisor per **120 Hz** timer tick (0 = silent, 0xFFFE = hold, 0xFFFF = end). Priorities come from the bank; id 1 forced to 5.
+- `src/core/pw_audio.c`: software mixer (speaker square wave + resampled PCM) pulled by the platform's audio callback
+  (`pw_audio_render`), calls bracketed by `Platform_AudioLock`. SDL2 opens a 44.1 kHz mono device.
+  All effects rendered to `extracted/phase5_sfx_all.wav` (episode 1, ids 1..24 back to back; 17, 19, 21–24 are empty in the bank).
+- The **S key** opens a 4-item sound menu (`f_05C09`, texts at DS:2302) that sets `DS:009E` (0 off, 1 sound, 2 sound + music) — menus phase.
+
+### Music (MIDPAK + XMIDI)
+- `M1`, `M30`..`M33` (PW1.MIS) and `M1, M2, M4..M7, M30..M37` (PW.MIS) are **Miles XMIDI** (FORM XDIR / CAT / FORM XMID / TIMB / EVNT).
+  M1 holds 15 sequences (title and jingles).
+- At init the game preloads M30..M33 and M1 (`0x3E89..`); at level load (`f_028BD`) it picks **M(30 + level % 4)** and starts sequence 0
+  when `DS:009E == 2`.
+- `src/core/pw_music.c`: XMIDI player ticking at 120 Hz (XMIDI's native rate = the game timer), note durations scheduled as note-offs,
+  FOR/NEXT loops (controllers 116/117), restarts at the end. Output is MIDI short messages through `Platform_MidiOut()`:
+  on **Windows the built-in GM synth (winmm `midiOut`)**, silent on other platforms for now.
+- Test: every sequence plays 90 s without errors under ASAN/UBSan; the four PW1 level tunes exported as standard MIDI
+  (`extracted/music_PW1_M30..33.mid`) for listening.
+
+## 2026-12-10 — Phase 7 (part 1): in-game menus, help, speed keys, level end
+
+- **Main loop keys** (`0xBC65..0xBD29`, key table `DS:92E4 + scancode`): `+`/`=` (keypad +) → `DS:6E0A--` (faster, not below 0),
+  `-` → `DS:6E0A++`; F1 (`DS:3E54`) → help; `E`+`L`+`M` held together → `0x266:0x14B3` (cheat, not ported yet);
+  `S` → sound menu `f_05C09`; Esc (`DS:3E4C`) → `0x288C` quit box; `A` then `R`/`C` within a tick window → `0x266:0x13C6` (cheat, not ported).
+- **Menu** `f_07EF8` (strings: title, blank, items): width = widest + 17 (`DS:3298`), line 15 (`DS:329A`) + gap 6, frame style 2,
+  title at (x+4, y+17), item i box top = (i+1)·21 + y + 7 − 3, text at (x+8, top+15), first letter redrawn in 0xFB (hotkey),
+  selection = 2-px rectangle in 0xFE (erased with 0x40). Keys: Up/Down, Enter, Esc → −1, hotkey letter. Ported (hotkeys not yet).
+- **Sound menu** (DS:2302): "Sound & music on" → `DS:009E`=2, "Music off" → 1, "All sound off" → 0, "Choose new soundcard" → 5-line notice.
+- **Yes/No box** `f_07864`: "Are you sure you want to quit?" (DS:090F); `Y` → yes, `N` or Enter → no; frame style 1; Yes/No boxed. Ported.
+- **Help** `f_06B85`: loads `PW1.H0` as lines (≤ 301) into the text window at y = 30, centred, scrolling. Ported (F1).
+- **Level end** `f_0388B`: redraw, sound 13 (first level) or 6, page wipe (`0x8C1:0x17CC`), `0x5EE:0x2A32`, then a **cinematic per level**
+  via `0x8C1:0x0(n)` (`f_08C10`, ~1900 lines: the F*.SPR cutscene engine), level++, best level in `DS:030A`;
+  after level 12 the episode ends: high scores (`0x266:0x217A`), "Play new game". Sound ported; wipe + cinematics are next.
+- Strings found for what's left: high scores (`high.pw1`, "What is your name?", "High Scores"), saves (`SAVE0..SAVE10.PW1`, "Saved Games",
+  "Last game played", "No saved games to restore"), `CONFIG.PW1`, the episode-1 ordering screens (DS:232F..2EB5).
+
+## 2026-12-10 — Phase 7 (part 2): the cinematic engine (f_08C10) decoded
+
+- Scripts are **`PW1.C0..C8`** (PW1.MIS), **`PW2.C0..C7`**, **`PW3.C0..C9`** (PW.MIS). Header: u16 ?, u16 start offset (0x7A), u16 size;
+  bytes 6..0x79 are junk. Then a byte-coded script; `tools/cinematic.py` disassembles all 27 scripts cleanly.
+- Interpreter: opcode byte, jump table at CS:01F8 of segment 0x8C1 (56 entries, unknown → "mistake in action").
+  Before each opcode Esc (`DS:3E4E`) or Q (`DS:3E4C`) aborts the cinematic (palette restored, cycling stopped).
+- Opcodes used by the shipped scripts (operands: b = signed byte, w = s16):
+
+  | op | operands | meaning |
+  |---|---|---|
+  | 1 | b n, b page, w x, w y | setactivepage(page); decode `F<n>.SPR` (GF archive) with its bottom-left at (x, y) |
+  | 2 | w page | setvisualpage |
+  | 3 | w page | setactivepage + clear page to 0 |
+  | 4 | — | wait for any key (palette cycling continues) |
+  | 5 | w ticks | wait (Esc breaks) |
+  | 6 | w page, w colour, 3 × (b len, chars, NUL) | caption: bar rows 156..199 in colour 0, lines at (0, 164 + 10i) in the game font |
+  | 7 | b mode, b frames, w delay, w repeat, w items, [mode ≥ 3: 8 w background rect], frames × items × 8 w | sprite animation; item = x1,x2,y1,y2,dx,dy,srcpage,dstpage: x2 = 0 → putimage slot x1 at (dx,dy), else copy rect (opaque in modes 0/4, transparent otherwise). Mode ≥ 3 double-buffers pages 0/1 and restores the background rect every frame. repeat 0x9B = until Esc |
+  | 11 | w cmd, b a, b b | music: 0x704 = load M\<a\>, 0x702 = play sequence a |
+  | 13 | — | end |
+  | 16 | 8 w | "rain" wipe `f_0A3DC`: copy rect x1..x2,y1..y2 from srcpage to dstpage (dest bottom = dy) via 80 passes of random 1..8-pixel growth (Turbo C `rand()`), even rows/columns from left/top, odd from right/bottom |
+  | 17 | b src, b dst | copy whole page |
+  | 18 | b slot, w x1, w x2, w y1, w y2, w page | getimage from page into slot |
+  | 19 | 4 w | clip rect x1, x2, y1, y2 (for putimage) |
+  | 20 | b n, b delay, b once, 7 w bg, n × 7 w (slot, x, y, x_end, y_end, dx, dy) | move sprites until they reach the end (then stop if `once`, else restart) |
+  | 21 | b | no-op |
+  | 22 | b sub, ... | palette: 0x17 a b = start cycling colours a..a+b−1 (b < 0 reverses); 0x18 w = stop the cycle starting at w (none → restore all); 0x20 w = cycle speed |
+  | 25 | b seq | music: loop sequence |
+  | 30 | b slot, w x, w y, w page | putimage |
+  | 31 | b count, b delay, b flag, b n, 7 w bg, count × n × 3 w (slot, x, y) | frame list, double-buffered |
+  | 33 | b id | sound effect (digitized only) |
+  | 43 | w page, w colour, w x, w y, w n, n × (b len, chars, NUL) | text lines at (x, y + 10i) |
+  | 56 | w n | load palette `PW1.P<n>` (colour 0 forced black) |
+- Palette cycling (`f_06BE1`): three slots; every `speed` ticks (DS:8F70) the colours rotate by one inside the range; the stored palette
+  (DS:8FB0) is never changed, only the DAC.
+- Graphics primitives of the library (segments 0x16xx..0x1Exx): `0x1E2B:8` copy rect between pages (dest bottom-left, opaque),
+  `0x1D50:E` same, transparent, `0x1654:7` putimage at the cursor (bottom-left), `0x1A0C:7` getimage, `0x172A:6` copy page,
+  `0x1C2D:7` clip rect, `0x19F6:D` clear page.
+- **Where they play**: startup = C0 (title) then C1 (story intro). After level L (0-based) the table at CS:12B1 (seg 0x266) picks:
+  L1 → C2, L3 → C3, L5 → C4, L6 → C5, L8 → C6, L10 → C7, L11 → C8 (episode end). Attract mode (`f_04E03`): demo R0, C0, demo R10, C1, repeat.
+  "Story" in the main menu (`f_04E6F`) replays C1 up to the cinematic of the best level reached.
+- **Keyboard ISR** (`f_0E1B8`, table at CS:00D5 of seg 0xE21): **Esc → DS:3E4E = main menu** (in game) / skip (cinematics),
+  **Q → DS:3E4C = quit box**, H or F1..F10 → help, Ctrl/Up jump, Alt/Space fire, arrows. Any key → DS:3E5C.
+  So my earlier Esc = quit box was wrong; fixed with the main menu below.
+- **Main menu** (`f_0A783`, strings DS:356C): MAIN MENU — Play game (becomes "Back to game"), Instructions, Ordering, Game options,
+  Demo, Story, High scores, About, Read mail, Quit.
+
+## 2026-12-10 — Phase 7 (part 3): cinematics, main menu, options, saves, high scores
+
+- **`src/core/pw_cine.c`**: port of the interpreter (all opcodes the 27 scripts use), four 320×200 pages, 31 image slots,
+  clip rect, palette cycling, the rain wipe, captions in the game font, music and sound commands. Runs as a state machine,
+  one step per 120 Hz tick. All 27 scripts play to the end under ASAN/UBSan (20 s .. 165 s each).
+  **putimage is transparent** (colour 0) — the title sprites only look right that way.
+- **Video mode DS:8FB4 = 0x14** is set by the first cinematic and never changes after, so every window frame uses
+  style d = 1 and menus use the mode-0x14 metrics: line height = tallest glyph (8), gap 2, frame centred then moved 10 up.
+  Fixed `pw_ui` (style was 2 and line height 15, which made the 10-item main menu taller than the screen).
+- **Flow** now matches `f_03B9B` / `f_0388B`: start → C0 (title) → C1 (story) → main menu → level 1; level end → sound →
+  cinematic of that level (table above) → next level; Esc skips a cinematic, Q asks to quit.
+- **Main menu** (Esc in game): Play/Back to game, Instructions (H0), Ordering (`EXE/PW1.ORDER`, 173 lines read out of PW1.EXE
+  by `build_pak.py`), Game options, Demo (not yet), Story (replays C1.. by best level, table DS:0792), High scores, About
+  (`EXE/PW1.ABOUT`), Read mail (all mail so far, `PW1.15` lines 0 .. level·84 + mail·14), Quit. Sub-screens return to the
+  menu they came from, like the original's loops.
+- **Options** (`f_0A97E`, DS:359C): Back, Save game, Restore game, Difficulty (Easy/Medium/Hard → DS:3288),
+  Keyboard redefine / Joystick (not ported), Music & sound.
+- **Saves** (`f_0568D` / `f_05D46` / `f_05560`): `SAVEn.PW1`, 37 bytes = name[21], u16 level, u16 best level, u16 mail index,
+  u32 score, u16 difficulty, u16 ammo, u16 carrots (checked against the user's SAVE10.PW1). Save lists slots 1..9 ("Unused"),
+  the name is edited in place; Restore lists the existing SAVE0..9 (SAVE0 = "Last game played", written on quit), reloads the
+  level, then writes SAVE10 (also written at every level start). Files go to SDL's per-user folder (`%APPDATA%\Redwood\PickleWars`).
+- **High scores** (`f_047DA`): `HIGH.PW1` = 10 × {u32 score, char name[10]}; a score above the 10th asks
+  "What is your name?" (9 chars); the table is a style-1 frame at (0x34, 0x18, 0xD8, 0x80), "High Scores" at (0x78, 0x24),
+  names at (0x3C, 0x2C + 8i), scores right-aligned to x = 0x104. Quitting checks the score first (`f_05A36`).
+- Platform API: `Platform_FileRead/Write(name)` (replaces the slot stubs) and `Platform_GetChar()` (SDL text input) for name entry.
+- Headless: `--intro` plays the intro (off by default so old scripts still work), `"text"` types text + Enter,
+  `Q` = quit key, digit `9` = finish the level.
+- Not yet: the attract-mode demos (`R0`/`R10` are input recordings for `f_04CE4`), the page wipe before a level-end
+  cinematic, the PW2/PW3 level → cinematic tables (their EXEs are built differently; for now PW1's table is used), keyboard redefine.
+
+## 2026-12-10 — Phase 7 (part 4): demos, attract mode, continuous episodes, game end
+
+- **Demos** (`f_04CE4`, input decoder `f_037FA`): `PW1.R0` / `PW1.R10` hold one byte per game frame
+  (1 jump, 2 down, 4 right, 8 left, 0x10 fire, 0x40 Enter, 0x20 end). The demo plays level n with 20 carrots, 10 vegetables,
+  difficulty hard and **`srand(200)` before every (re)start** of the level (0xBC4E, 0xBDA7); any key ends it and the saved
+  game state comes back. Message boxes wait `delay(200)` and bubbles `delay(100)` instead of a key in demo mode.
+  **Our port replays R0 through the whole level** (score 10 700 after ~3 600 frames, doors, keys, ladders, the shooter
+  message all where the recording expects them) — the strongest check so far that movement, monsters and items match the original.
+- **Attract mode** (`f_04E03`, the "Demo" menu item): R0, C0, R10, C1, repeat until a key.
+- **Continuous game**: when the next level is in another episode, that episode's story intro (`PW2.C1`, `PW3.C1`) plays after
+  the level-end cinematic. After the last level of episode 3: high score entry/table, then the main menu with a new game.
+- Fix: `pw_items_new_game()` zeroes the door/warp state, so it must run before `start_level()` (a game restart showed the warp-flash palette).
+- Headless test aids: `@NN` jumps to level NN, `9` finishes the level.
+- Still open: the PW2/PW3 level → cinematic tables (their EXEs compile the jump differently; the PW1 table is used for now),
+  the page wipe before a level-end cinematic (`0x3640` → `0x8C1:0x17CC`), keyboard redefine/joystick, demo-mode "OUCH" every time.
+
+## 2026-12-10 — Phase 8: Episodes 2 and 3
+
+Compared the unpacked `PW2.EXE` and `PW3.EXE` with `PW1.EXE`, function by function and as raw regions with addresses
+normalised (data segment PW1 0x2239, PW2 0x21A7, PW3 0x21B8; PW2/PW3 variables sit 8 bytes below PW1's).
+**The gameplay code and its data tables (points, monsters, walk tables, bubbles, story table) are the same in all three.**
+The only episode differences are:
+
+| What | PW1 | PW2 | PW3 |
+|---|---|---|---|
+| Levels | 12 | 15 | 15 |
+| Player sprites (`.10`/`.11`, `f_027F4`, DS:0414 / 040C) | levels 0–6 `.10`, 7+ `.11` | 0–7 `.11`, 8+ `.10` | per level: 1 0 1 0 0 0 1 1 0 1 0 1 0 1, then `.10` |
+| Mail per level (`.15` file) | 6 × 14 lines | 4 × 14 lines | 4 × 14 lines |
+| Level music | M30 + level % 4 | M30 + level % 8 | M30 + level % 8 |
+| "You must collect…" line 4 | `all the` (L0–3) / `all Ancient Weapons` + `and SaladShooters` | `all credits and` on levels 5–6 | `all fuel and` on levels 0–2 |
+| Cinematic after level (index level + 1) | 2→C2 4→C3 6→C4 7→C5 9→C6 11→C7 12→C8 | 3→C2 5→C3 8→C4 11→C5 13→C6 15→C7 | 3→C2 6→C3 8→C4 15→C9 |
+
+**PW3 level 13 (number 12), the Doomsday Machine** has three hooks that only PW3.EXE has:
+- `0xB2B9` (red-button loop of the vertical platforms): the buttons of platforms 0 and 1 don't move a platform; they play
+  **C6** or **C5** (the two endings), reset the palette and quit through the high-score check.
+- `0xC5B6` (death): **C7**, then a yes/no box *"Want to try again?"*; Yes restarts the level, No quits.
+- `0xD9C8` (a sphere breaks): no burst; the player jumps straight to row 28 (frame 12), one frame is drawn with frame 10 and
+  three with frame 1, then **C8** ("We destroyed the Doomsday Machine!") plays **over the game screen with the game palette**
+  (C8 loads no palette) and the game goes to level 14 without the usual level end.
+
+Port:
+- `pw_world_player_set()` / `pw_world_mails_per_level()`. **This also fixes PW1 levels 8–12**, which used `PW1.10` (Dave)
+  instead of `PW1.11` (Linda).
+- Per-episode music, mail cap, message −1 text, the three level → cinematic tables and the story index (best level in the current episode).
+- PW3 finale: `pw_platforms.final_buttons/ending`, `pw_monsters.broke_sphere`, and `play_ending` / `play_try_again` /
+  `boss_fall_step` in `pw_play.c`. In the continuous game both endings go to the normal game end (high scores, then the menu).
+- `pw_cine_seed()`: cinematics started from gameplay begin with the game screen on page 0 and the game palette, as in the
+  original (needed by PW3.C8; it was black before).
+- Headless keys for tests: `a`/`b` = final red button 0/1, `c` = break the machine, `k` = die, `y` = Yes.
+
+Checked headless: every PW2/PW3 level loads with the right player and message text; PW2 → PW3 plays PW2.C7 then PW3.C1;
+the last PW3 level ends the game; C5/C6 endings; death → C7 → "Want to try again?" (Yes restarts, No ends the game);
+the machine breaking → C8 → level 14. The stress harness (42 levels, ASAN/UBSan) is clean. Mail blocks verified against `PW2.15`
+(block 14 starts with "Kids! Get your Secret Decoder Ring").
+Not ported: the PW2/PW3 fallback when a `.15` file is short (their files are long enough), and the start/exit screens of
+the separate EXEs (not used in the continuous game).
+
+## 2026-12-10 — Phase 9: wipe, cheats, keyboard redefine, joystick, demo checks
+
+- **Level-end wipe** (`f_03640`, called from `f_0388B` at every level end): the hidden page is cleared and the rain wipe
+  `f_0A3DC` (`0x8C1:0x17CC`) copies it over the visible page, `[0,319,0,199]`. Ported as `pw_cine_start_wipe()`, queued
+  before the level-end cinematic. The screen rains away to colour 0 of the game palette.
+- **Cheats** (main loop `0xBCED..0xBD99`; key table `DS:92E4 + scan code`):
+  - **E + L + M** held (`0x266:0x14B3`): score = 0 (the cost of cheating), carrots = 20, vegetables += 20; waits for the keys to be let go.
+  - **A**, then **R** within one timer tick, then **C** within the next (`0x266:0x13C6`): reads typed keys with no
+    prompt. `F` finishes the level (`f_0388B`). `L` shows "Level n" (DS:0A05). Digits then Enter (or 8 digits): go to that level (1..12);
+    it raises the best level (DS:030A) and plays sound 10. The original only takes upper-case F/L; we take both.
+- **Keyboard redefine** (`f_0ABFE`, options item 4): a style-1 window at y = 0x1C, 0x78 high; "Keyboard Redefine", then
+  "Press Right/Left/Up/Down/Zap key" 10 px apart, each answered by a scan code (`f_0AB9F`: not Left Shift, below 0x59) whose
+  name (table DS:35D6) is shown, then "Save this? (Y/N)". `Y` sets DS:92E1 = 1. The custom keys are checked before the fixed ones
+  in the keyboard ISR (`0xE25E`), so the fixed keys keep working. Up = jump, Zap = throw.
+- **Joystick** (`f_0A924`, options item 5): "Use a Joystick? (Y/N)", then "Center Joystick and press 'J'" (reads the centre).
+  In play (`f_07598`), port 0x201: button 1 = jump, button 2 = throw, X/Y beyond ±50 % of the centre = left/right/down/up.
+  Ours: `Platform_Joystick()` (SDL game controller or plain joystick, 50 % dead zone), used only when it is turned on.
+- **CONFIG.PW1** (`f_05329` write / `f_053FC` read): u16 sound card, u16 custom-keys flag, [5 scan codes], u16 joystick flag.
+  Ours keeps the same layout with our sound mode in the first word.
+- Platform API: `Platform_KeyHeld(scan)`, `Platform_GetScan()` (PC set-1 scan codes; SDL maps its scancodes to them) and
+  `Platform_Joystick()`. Headless: `{ABC}` holds keys for one frame, `%ENN` plays demo `PWe.RNN`, `--trace` prints the state.
+- **Door slide**: already timed like the original since Phase 5 (`delay(20)` = 20 ticks of the 120 Hz timer, 4 waits, sound 5).
+- **Demo replays** (all six recordings, `PW1/PW2/PW3 .R0/.R10`, now per episode, also in the attract loop): every one runs to its
+  end marker with nothing stuck. Results:
+  PW1.R0 finishes level 1 (11 100 points), PW1.R10 dies at frame 3 523 with 0 carrots after 12 500 points,
+  PW2.R0 dies at frame 3 694 of 3 695 with 15 carrots left (the recording ends right there, which suggests we follow it exactly),
+  PW2.R10 17 800 points / 11 shooters, PW3.R0 18 100 / 13, PW3.R10 11 000 / 7.
+  Videos of our replays are in `extracted/demo_replays/` to compare with the original's "Demo" in DOSBox-X.
+  `tools/compare_trace.py` compares traces frame by frame, for when we have a memory trace of the original.
+- **Windows check (by Claude, through computer use):** `run.bat` built the new code with no errors and `pickle.exe` ran: intro,
+  main menu, Game options, Keyboard redefine (D/A/W/S/K shown with their names, "Save this?" answered No so your keys are unchanged),
+  then the game. The cheats need several keys held at once, which the remote control can't do; they were tested headless.
+  Note: very short synthetic key taps (under one 8 ms tick) can be missed because input is read as held keys, like the original's key table.

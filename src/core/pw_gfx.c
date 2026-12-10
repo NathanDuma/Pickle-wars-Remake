@@ -135,3 +135,72 @@ void pw_draw_page(pw_u8 *fb, const pw_u8 *page)
 {
     memcpy(fb, page, (size_t)PW_SCREEN_W * PW_SCREEN_H);
 }
+
+void pw_fill_box(pw_u8 *fb, int x1, int x2, int y1, int y2, pw_u8 colour)
+{
+    int x;
+    int y;
+
+    if (x1 < 0) x1 = 0;
+    if (y1 < 0) y1 = 0;
+    if (x2 > PW_SCREEN_W - 1) x2 = PW_SCREEN_W - 1;
+    if (y2 > PW_SCREEN_H - 1) y2 = PW_SCREEN_H - 1;
+    for (y = y1; y <= y2; y++) {
+        for (x = x1; x <= x2; x++) {
+            fb[y * PW_SCREEN_W + x] = colour;
+        }
+    }
+}
+
+void pw_frame_box(pw_u8 *fb, int x1, int x2, int y1, int y2, int tw, int th, pw_u8 colour)
+{
+    int a;
+
+    /* f_164A5: top and bottom bands th rows thick, left and right bands tw wide */
+    a = y1 + th - 1;
+    pw_fill_box(fb, x1, x2, y1, a > y2 ? y2 : a, colour);
+    a = y2 - th + 1;
+    pw_fill_box(fb, x1, x2, a < y1 ? y1 : a, y2, colour);
+    a = x1 + tw - 1;
+    pw_fill_box(fb, x1, a > x2 ? x2 : a, y1, y2, colour);
+    a = x2 - tw + 1;
+    pw_fill_box(fb, a < x1 ? x1 : a, x2, y1, y2, colour);
+}
+
+void pw_line_rel(pw_u8 *fb, int x, int y, int dx, int dy, pw_u8 colour)
+{
+    int n;
+    int i;
+    int sx;
+    int sy;
+
+    /* only the straight lines the game uses */
+    n = dx != 0 ? (dx < 0 ? -dx : dx) : (dy < 0 ? -dy : dy);
+    sx = dx > 0 ? 1 : (dx < 0 ? -1 : 0);
+    sy = dy > 0 ? 1 : (dy < 0 ? -1 : 0);
+    for (i = 0; i <= n; i++) {
+        if (x >= 0 && x < PW_SCREEN_W && y >= 0 && y < PW_SCREEN_H) {
+            fb[y * PW_SCREEN_W + x] = colour;
+        }
+        x += sx;
+        y += sy;
+    }
+}
+
+void pw_put_image(pw_u8 *fb, const pw_u8 *page, int sx, int sy, int w, int h, int dx, int dy)
+{
+    int x;
+    int y;
+    pw_u8 c;
+
+    for (y = 0; y < h; y++) {
+        if (dy + y < 0 || dy + y >= PW_SCREEN_H || sy + y < 0 || sy + y >= PW_SCREEN_H) continue;
+        for (x = 0; x < w; x++) {
+            if (dx + x < 0 || dx + x >= PW_SCREEN_W || sx + x < 0 || sx + x >= PW_SCREEN_W) continue;
+            c = page[(sy + y) * PW_SCREEN_W + sx + x];
+            if (c != 0) {
+                fb[(dy + y) * PW_SCREEN_W + dx + x] = c;
+            }
+        }
+    }
+}

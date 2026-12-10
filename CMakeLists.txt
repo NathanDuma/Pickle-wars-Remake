@@ -10,6 +10,12 @@ add_library(pwcore STATIC
     src/core/pw_spr.c
     src/core/pw_level.c
     src/core/pw_gfx.c
+    src/core/pw_font.c
+    src/core/pw_ui.c
+    src/core/pw_audio.c
+    src/core/pw_music.c
+    src/core/pw_cine.c
+    src/core/pw_keys.c
     src/core/pw_world.c
     src/core/pw_player.c
     src/core/pw_items.c
@@ -48,6 +54,9 @@ endif()
 if (SDL2_FOUND OR SDL2PC_FOUND)
     add_executable(pickle src/platform/platform_sdl2.c ${PW_PAK_SRC})
     target_link_libraries(pickle PRIVATE pwcore)
+    if (WIN32)
+        target_link_libraries(pickle PRIVATE winmm)   # MIDI music (midiOut*)
+    endif()
     if (TARGET SDL2::SDL2)
         target_link_libraries(pickle PRIVATE SDL2::SDL2)
     else()

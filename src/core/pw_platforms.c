@@ -271,6 +271,11 @@ pw_bool pw_platforms_button(pw_platforms *pf, pw_level *lv, int col, int row, in
         }
     }
     for (i = 0; i < pf->num_v; i++) {
+        if (pf->final_buttons && (i == 0 || i == 1) && pf->v[i].btn_y == row &&
+            (pf->v[i].btn_x == col || pf->v[i].btn_x - 1 == col || pf->v[i].btn_x + 1 == col)) {
+            pf->ending = 1 + i;                 /* PW3 0xB2B9: C6 or C5, then the game ends */
+            return PW_TRUE;
+        }
         if (toggle(&pf->v[i], lv, col, row, anim_ctr)) {
             return PW_TRUE;
         }

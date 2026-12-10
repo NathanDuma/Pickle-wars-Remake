@@ -60,7 +60,9 @@ void pw_items_start_level(pw_items *it, const pw_level *lv)
     it->invuln = 0;
     it->popup_timer = 0;
     it->dead = PW_FALSE;
-    it->message = PW_MSG_NONE;
+    it->num_msgs = 0;
+    it->door_step = -1;
+    it->warp_pending = -1;
     it->hud_dirty = PW_TRUE;
     /* load_level(), image 0x2B4B: key icon tiles depend on the tile set */
     if (lv->tile_set == 10) {
@@ -71,6 +73,13 @@ void pw_items_start_level(pw_items *it, const pw_level *lv)
 }
 
 /* f_0DB46: add points and start the score popup at grid (col,row) */
+void pw_items_post(pw_items *it, int msg)
+{
+    if (it->num_msgs < PW_MAX_MSGS) {
+        it->msgq[it->num_msgs++] = msg;
+    }
+}
+
 void pw_items_score_popup(pw_items *it, int col, int row, int kind)
 {
     if (kind >= 0) {
@@ -104,7 +113,7 @@ static void take_shooter(pw_items *it, pw_level *lv, const pw_player *p, int col
     sfx(it, PW_SFX_SHOOTER);
     pw_items_score_popup(it, p->cell_x + 1, p->cell_y - 7, 1);
     if (it->shooters >= it->shooters_needed) {
-        it->message = PW_MSG_ALL_SHOOTERS;
+        pw_items_post(it, PW_MSG_ALL_SHOOTERS);
     }
 }
 
@@ -138,9 +147,6 @@ static void key_or_door(pw_items *it, pw_level *lv, const pw_player *p, int col,
     int n;
     int colour;
     int r;
-    int si;
-    int k;
-    pw_u8 *m;
 
     n = *gcell(lv, col, row) - 0x20;
     colour = n / 2;
@@ -159,7 +165,7 @@ static void key_or_door(pw_items *it, pw_level *lv, const pw_player *p, int col,
     /* door */
     if (it->keys[colour] == 0) {
         if (!it->key_msg_shown[colour]) {
-            it->message = PW_MSG_NEED_KEY;
+            pw_items_post(it, PW_MSG_NEED_KEY);
             it->key_msg_shown[colour] = 1;
         }
         return;
@@ -173,40 +179,61 @@ static void key_or_door(pw_items *it, pw_level *lv, const pw_player *p, int col,
     }
     sfx(it, PW_SFX_DOOR);
     /* image 0xDFEF..0xE0EB: the door graphic is a foreground overlay (layer-2 high
-     * nibble) that is stripped row by row while tile 0x5D slides down. The original
-     * redraws between steps (5 x 20 ms); we apply the same steps at once, which
-     * leaves the identical final map. */
-    si = (row / 2 - 5) * lv->maxx + col / 2;
-    for (k = 0; k < 5; k++) {
-        if (si < 0 || si + lv->maxx >= lv->maxx * lv->maxy) {
-            break;
-        }
-        m = &lv->layer[2][si];
-        *m &= 0x0F;
+     * nibble) stripped row by row while tile 0x5D slides down: 5 steps with
+     * delay(20) (timer ticks) and a redraw between them. Step 0 runs now; the
+     * game loop runs the rest through pw_items_door_step(). */
+    it->door_si = (row / 2 - 5) * lv->maxx + col / 2;
+    it->door_step = 0;
+    pw_items_door_step(it, lv);
+}
+
+pw_bool pw_items_door_step(pw_items *it, pw_level *lv)
+{
+    pw_u8 *m;
+    int k;
+    int si;
+    int cells;
+
+    k = it->door_step;
+    if (k < 0) {
+        return PW_FALSE;
+    }
+    si = it->door_si;
+    cells = lv->maxx * lv->maxy;
+    if (si < 0 || si + lv->maxx >= cells) {
+        it->door_step = -1;
+        return PW_FALSE;
+    }
+    m = &lv->layer[2][si];
+    *m &= 0x0F;
+    if (*m == 0 || lv->layer[0][si] > 0xEF) *m = 1;
+    si += lv->maxx;
+    m = &lv->layer[2][si];
+    *m &= 0x0F;
+    if (k == 4) {
         if (*m == 0 || lv->layer[0][si] > 0xEF) *m = 1;
-        si += lv->maxx;
-        m = &lv->layer[2][si];
-        *m &= 0x0F;
-        if (k == 4) {
-            if (*m == 0 || lv->layer[0][si] > 0xEF) *m = 1;
-        } else {
-            if (*m == 0 || lv->layer[0][si] > 0xEF) *m = 0x31;
-            else *m |= 0x30;
-            lv->layer[1][si] = 0x5D;
-        }
+    } else {
+        if (*m == 0 || lv->layer[0][si] > 0xEF) *m = 0x31;
+        else *m |= 0x30;
+        lv->layer[1][si] = 0x5D;
     }
-    if (si >= 0 && si < lv->maxx * lv->maxy) {
-        m = &lv->layer[2][si];
-        *m &= 0x0F;
-        if (lv->layer[0][si] > 0xF0 || *m == 0) *m = 1;
+    it->door_si = si;
+    if (k < 4) {
+        it->door_step = k + 1;
+        return PW_TRUE;
     }
+    /* 0xE0C7: the cell below the last one */
+    m = &lv->layer[2][si];
+    *m &= 0x0F;
+    if (lv->layer[0][si] > 0xF0 || *m == 0) *m = 1;
+    it->door_step = -1;
+    return PW_FALSE;
 }
 
 /* f_01E91: warp n */
-static void warp(pw_level *lv, pw_player *p, int n)
+static void warp(pw_items *it, pw_level *lv, int n)
 {
     const pw_u16 *w;
-    int max;
 
     if (n < 0 || n >= lv->num_warps) {
         return;
@@ -215,7 +242,25 @@ static void warp(pw_level *lv, pw_player *p, int n)
     if (w[0] - 1 == w[2] && w[1] == w[3]) {
         return;
     }
-    /* TODO: 10-frame palette flash (image 0x1EEE) and sound 13 */
+    /* sound 13, then the palette flash (image 0x1EEE, run by the game loop),
+     * then the move (pw_items_finish_warp) */
+    sfx(it, PW_SFX_DOOR);
+    it->warp_pending = n;
+    it->warp_ticks = 0;
+}
+
+void pw_items_finish_warp(pw_items *it, pw_level *lv, pw_player *p)
+{
+    const pw_u16 *w;
+    int max;
+    int n;
+
+    n = it->warp_pending;
+    it->warp_pending = -1;
+    if (n < 0 || n >= lv->num_warps) {
+        return;
+    }
+    w = lv->warps[n];
     if (w[0] >= p->cell_x - 2 && w[0] <= p->cell_x + 2 && w[1] == p->cell_y - 2) {
         p->cell_x = (pw_s16)(w[2] - 2);
         p->cell_y = (pw_s16)w[3];
@@ -251,7 +296,7 @@ void pw_items_touch(pw_items *it, pw_level *lv, pw_player *p, pw_bool *enter,
     row = p->cell_y - 2;
     v = *gcell(lv, p->cell_x, row);
     if (v >= 0x10 && v <= 0x1F && *enter) {
-        warp(lv, p, v - 0x10);
+        warp(it, lv, v - 0x10);
         *enter = PW_FALSE;
         return;
     }

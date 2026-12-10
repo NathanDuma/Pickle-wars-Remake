@@ -54,5 +54,11 @@ typedef int pw_bool;
 #define PW_BTN_ENTER     0x0100
 #define PW_BTN_ESCAPE    0x0200
 #define PW_BTN_SOUND     0x0400   /* S */
+#define PW_BTN_YES       0x0800   /* Y */
+#define PW_BTN_NO        0x1000   /* N */
+#define PW_BTN_FASTER    0x2000   /* + / = (DS:6E0A - 1) */
+#define PW_BTN_SLOWER    0x4000   /* -     (DS:6E0A + 1) */
+#define PW_BTN_HELP      0x8000   /* F1..F10 or H */
+#define PW_BTN_QUIT      0x10000  /* Q: quit box */
 
 #endif /* PW_TYPES_H */

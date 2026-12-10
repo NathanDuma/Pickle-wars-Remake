@@ -40,4 +40,17 @@ void pw_draw_wrapped_page(pw_u8 *fb, const pw_rect *clip, const pw_u8 *page, int
 /* Copy a full 320x200 page into fb. */
 void pw_draw_page(pw_u8 *fb, const pw_u8 *page);
 
+/* f_1BCBE (bar): fill x1..x2, y1..y2 inclusive, clipped to the screen. */
+void pw_fill_box(pw_u8 *fb, int x1, int x2, int y1, int y2, pw_u8 colour);
+
+/* f_164A5 (rectangle with a pen tw wide, th tall). */
+void pw_frame_box(pw_u8 *fb, int x1, int x2, int y1, int y2, int tw, int th, pw_u8 colour);
+
+/* f_19783 (linerel) for horizontal/vertical lines: from (x,y) to (x+dx,y+dy) inclusive. */
+void pw_line_rel(pw_u8 *fb, int x, int y, int dx, int dy, pw_u8 colour);
+
+/* f_197A1 (putimage): copy a w*h block of a 320x200 page, colour 0 transparent.
+ * (dx,dy) is the top-left corner; the original's cursor is the bottom-left one. */
+void pw_put_image(pw_u8 *fb, const pw_u8 *page, int sx, int sy, int w, int h, int dx, int dy);
+
 #endif /* PW_GFX_H */

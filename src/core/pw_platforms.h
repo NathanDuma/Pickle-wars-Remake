@@ -34,6 +34,10 @@ typedef struct {
     int num_v;
     int tick;             /* DS:6B6C: platforms move every 2nd frame */
     int sfx;              /* sound started this frame (0 = none) */
+    /* PW3 level 13 (number 12): the two red buttons of vertical platforms 0
+     * and 1 pick the ending instead (0xB2B9): ending = 1 + platform */
+    pw_bool final_buttons;
+    int     ending;
 } pw_platforms;
 
 void pw_platforms_start_level(pw_platforms *pf, const pw_level *lv);

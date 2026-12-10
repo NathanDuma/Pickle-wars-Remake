@@ -20,9 +20,19 @@ Double-click **`run.bat`** to build and start, or from PowerShell:
 .\build.ps1 -Pak      # rebuild data\pw.pak
 ```
 If PowerShell refuses to run scripts, use `run.bat`, or `powershell -ExecutionPolicy Bypass -File .\build.ps1`.
-`pickle.exe` starts the **game** (Phase 4 in progress): you can walk, jump, climb ladders and ramps with the original controls
-(arrows move, Ctrl or Up jump, PgUp/PgDn look, Enter for doors/warps/the exit; Esc quits). SaladShooters, food, carrots, keys, doors, warps,
-hazards, red buttons, moving platforms, monsters, throwing vegetables (Alt or Space) and breakable spheres work; the window title shows carrots, score and SaladShooters until the HUD font is ported.
+`pickle.exe` starts the **game** at level 1 (episode 1 flows straight into 2 and 3). Controls are the original's:
+arrows move, Ctrl or Up jump, Alt or Space throw vegetables, PgUp/PgDn look, Enter for doors/warps/the exit,
+**F1** or **H** help, **S** sound menu, **+ / -** game speed, **Esc** main menu, **Q** quit (asks first).
+The HUD, message boxes, mail, speech bubbles, door and warp effects, sound effects (digitized + PC speaker) and
+the level music work. Music on Windows uses the built-in General MIDI synth.
+The game starts with the original intro cinematics (Esc skips one) and the main menu; the story cinematics play between levels.
+Save/restore and high scores work; files are kept in `%APPDATA%\Redwood\PickleWars\` (same format as the DOS files).
+The main menu "Demo" runs the original recorded demos and title cinematics of the episode you are in.
+**Game options → Keyboard redefine** sets your own Right/Left/Up/Down/Zap keys (the normal keys keep working);
+**Game options → Joystick** turns on a game controller or joystick (stick/d-pad moves, A jumps, B/X throws, Start = Enter, Back = Esc).
+Both are kept in `CONFIG.PW1`.
+Cheats from the original: hold **E + L + M** for 20 carrots and 20 more vegetables (your score goes back to 0);
+hold **A + R + C**, then type a level number and Enter to jump there, **F** to finish the level, or **L** to show the level number.
 
 `pickle.exe --viewer` (or `run.bat -Viewer`) starts the **level viewer**: arrows scroll, PgUp/PgDn change level, Enter switches to the
 screen browser (Left/Right screen, Up/Down palette).
@@ -32,6 +42,8 @@ The window title shows what you're looking at. `build.ps1` rebuilds `data\pw.pak
 Building only needs Python. The PNG export tools (`spr2png`, `tiles2png`, `render_level`) also need `pip install pillow`.
 
 `build\pickle_headless.exe data\pw.pak outdir ".R.R.D"` runs the same core without a window and writes every frame as a `.ppm` (for tests).
+`--trace` also prints the game state each frame; `%100` in the script plays the demo `PW1.R0` (`%210` = `PW2.R10`), and
+`tools/compare_trace.py` compares two traces.
 
 ## Tools so far
 | Script | Purpose |
@@ -43,6 +55,8 @@ Building only needs Python. The PNG export tools (`spr2png`, `tiles2png`, `rende
 | `tools/render_level.py` | Renders a whole level to PNG from the extracted data |
 | `tools/funcmap.py` | Splits the unpacked EXE into functions and lists the globals/calls of each (static analysis) |
 | `tools/build_pak.py` | Packs all game archives into `data/pw.pak`, the only file the engine reads |
+| `tools/compare_trace.py` | Compares two per-frame game traces (ours vs another run or the original) |
+| `tools/cinematic.py` | Disassembles the cinematic scripts (`.C*`) |
 | `tools/spr2png.py` | Converts `.SPR` screens (sprite sheets, backdrops) to PNG with a given palette |
 
 ```

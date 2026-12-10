@@ -25,9 +25,6 @@
 #define PW_MAX_MOBS  80
 #define PW_MAX_SHOTS 10
 
-#define PW_MSG_TALK         (-10)  /* a type-2 creature talks (text not decoded yet) */
-#define PW_MSG_ALL_SPAWNERS (-11)  /* all type-1 monsters hit: +5000 (message 0x3D4A) */
-#define PW_MSG_NO_AMMO      (-12)  /* out of vegetables (voice 0x3DDA) */
 
 typedef struct {
     pw_s16 type;      /* DS:6C38 */
@@ -64,8 +61,8 @@ typedef struct {
     pw_s16  spawns;                   /* DS:030C */
     pw_s16  spawners_left;            /* DS:030E */
     pw_s16  effect;                   /* DS:0426  burst animation 1..4 */
+    pw_bool broke_sphere;             /* set when a sphere breaks (PW3 0xD9C8 hooks it) */
     pw_s16  effect_x, effect_y;       /* DS:8E44, 8E6E */
-    pw_bool no_ammo_shown;            /* DS:03D8 */
     pw_s16  speed_rand;               /* DS:04B8 (24/16/8 by difficulty) */
     pw_s16  speed_period;             /* DS:04BA (8/4/2) */
     pw_u32  seed;                     /* Turbo C rand() state, DS:694C */

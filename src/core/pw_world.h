@@ -8,8 +8,11 @@
 #include "pw_types.h"
 #include "pw_level.h"
 #include "pw_gfx.h"
+#include "pw_font.h"
 
 #define PW_MAX_LEVELS 64
+#define PW_MAIL_LINES 84
+#define PW_MAIL_LINE_LEN 40
 
 /* Where the original draws the map: tile origin (12,20); the visible
  * playfield window inside STATIC.SPR is x 12..307, y 21..155. */
@@ -31,11 +34,20 @@ typedef struct {
     pw_ctileset player;           /* PW1.10 / PW.10 player frames */
     pw_ctileset sprites;          /* PW1.12 / PW.12 monster sprites */
     pw_u8       palette[PW_PALETTE_BYTES];
+    int         player_set;       /* 0 = .10, 1 = .11 (pw_world_player_set) */
+    pw_font     font;             /* PW1.FT0 / PW.FT0 */
+    /* this level's mail messages (PW1.15, PW2.15, PW3.15): 6 x 14 lines,
+     * picked by f_028BD at level load */
+    char        mail[PW_MAIL_LINES][PW_MAIL_LINE_LEN];
     pw_bool     ok;
 } pw_world;
 
 /* Builds the ordered level list (PW1.S0 .. PW3.S14). Returns the count. */
 int  pw_world_list_levels(void);
+
+/* episode differences (see JOURNAL 2026-12-10 "episodes 2 and 3") */
+int  pw_world_player_set(int episode, int number);
+int  pw_world_mails_per_level(int episode);
 int  pw_world_level_count(void);
 const char *pw_world_level_name(int index);
 

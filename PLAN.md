@@ -107,7 +107,7 @@ Each phase lists what has to be true for it to count as done. Tick off in this f
 - [x] Gameplay palette confirmed = P5 (DOSBox-X screenshot)
 - [x] ~~Editor marker tiles~~: disproved; the game patches tile-page cells instead (see Phase 3)
 - [x] Playfield viewport = (12,21) 296x135 inside `STATIC.SPR`
-- [ ] XMIDI → standard MIDI; PCM SFX → WAV
+- [x] XMIDI → standard MIDI; PCM SFX → WAV (test exports in extracted/)
 - [ ] `.C*` overlay loader understood (header, relocations, how they're called)
 - [ ] Save/high-score/config formats (`SAVE10.PW1` is 37 bytes: 20-char name + state)
 - [ ] `tools/build_assets.py` → `data/pw.pak` (deduplicated, per-episode resolution)
@@ -137,34 +137,38 @@ Each phase lists what has to be true for it to count as done. Tick off in this f
 - [x] Camera follow + look offset, animated cells, player sprite, exit detection, death by falling
 - [x] SaladShooters (collect) + exit requirement, pickups, carrots, keys + doors, hazards, warps, score + popups (`pw_items.c`)
 - [x] Throwing vegetables (`0xC566`, `0xD775`)
-- [ ] Warp palette flash
-- [ ] Door opening animation: original slides down over 5 steps with a redraw + 20 ms pause each (`0xE0AF`) and a sound; ours opens instantly (user noticed)
+- [x] Warp palette flash
+- [x] Door opening animation: 5 steps, 20 timer ticks between them (`0xE0AF`), sound 13
 - [x] Red-button switches (grid 9) + moving platforms (`pw_platforms.c`)
 - [x] Monsters (all 9 types: AI, hits, fainting, spawners, window aliens, touching the player), trucks, drips, breakable spheres (`pw_monsters.c`)
-- [ ] Digitized voices, type-2 speech bubble text
-- [ ] HUD numbers (carrots, score, ammo) + level title + message boxes: needs the font (`FT0`). Window title shows them for now
+- [x] Speech bubbles (the "digitized voice" calls), mail text for type 2
+- [x] HUD numbers (carrots, score, ammo) + level title + message boxes + +5000 text window (font `FT0` decoded)
 - [x] Dying restores the level-start score/carrots/ammo and restarts the level (original rule)
-- [ ] Death animation
-- [ ] Sounds, menu, save/load, high scores
+- [x] Death animation: none in the original (instant restart; YIKES bubble when falling)
+- [x] Sounds, in-game menus (sound menu, quit box), F1 help, speed keys
+- [x] Cinematics engine (`f_08C10`), intro + between-level + story cinematics, main menu, options, save/restore, high scores, demos/attract mode
+- [x] PW2/PW3 level → cinematic tables
+- [x] Page wipe before level-end cinematics, keyboard redefine, joystick, cheats (E+L+M, A-R-C)
 Order: game loop and tick → player movement/physics → collision → camera → weapons/projectiles → pickups (SaladShooters, keys, doors) → enemies (one type at a time) → platforms (H/V), trucks, drips, warps, breakables → HUD → level exit / progression → menus, help, high scores, save/load.
 - Every ported function gets a comment block: original address (segment:offset), original name if known, notes on quirks preserved.
 
 **Done when:** Episode 1 is playable start to finish.
 
 ### Phase 5: Accuracy verification
-- [ ] DOSBox-X input recording of a play-through; our engine replays the same inputs
-- [ ] Compare player position / key state per tick (add a trace dump to both, e.g. via DOSBox-X debugger memory watch)
+- [x] Replay the original's own demo recordings (all six run to the end; videos in `extracted/demo_replays/`)
+- [ ] Watch the original's demos in DOSBox-X and compare with our videos
+- [ ] Compare player position / key state per tick (our side done: `--trace` + `tools/compare_trace.py`; original side: DOSBox-X debugger memory log)
 
 **Done when:** a recorded run of level 0 stays in sync for the full run.
 
 ### Phase 6: Sound
-- [ ] SFX via SDL2 audio
-- [ ] Music: MIDI playback (e.g. TinySoundFont + a GM soundfont, or OPL emulation for the authentic AdLib sound; to decide)
+- [x] SFX via SDL2 audio (digitized X samples + PC speaker bank, software mixer)
+- [x] Music: XMIDI player → Windows GM synth (winmm). Later: OPL emulation with the TIMB/AdLib bank for the authentic sound, and a synth for non-Windows
 
 ### Phase 7: Episodes 2 and 3 + continuous play
-- [ ] Episode table drives level lists and asset sets
-- [ ] Diff `PW2/PW3_unpacked.exe` against PW1 in Ghidra (Version Tracking) to find episode-specific code, plus their `.C*` overlays
-- [ ] Finale of E1 → start of E2 → E3, as one game
+- [x] Episode table drives level lists and asset sets
+- [x] Diff `PW2/PW3_unpacked.exe` against PW1 in Ghidra (Version Tracking) to find episode-specific code, plus their `.C*` overlays
+- [x] Finale of E1 → start of E2 → E3, as one game (incl. the PW3 Doomsday Machine endings, see JOURNAL Phase 8)
 
 ### Phase 8: N64 port
 - [ ] `platform_n64.c` on NuSystem (based on Bow and Arrow 64's `main.c`, `graphic.c`, `spec`, Makefile)

@@ -225,6 +225,7 @@ static void update_shots(pw_monsters *mo, pw_level *lv, const pw_player *p, pw_i
                 gset(lv, col + 1, row + 1, 0);
                 sfx(it, SFX_BREAK);
                 mo->breaks[b] = -1;
+                mo->broke_sphere = PW_TRUE;
                 mo->effect = 1;
                 mo->effect_x = (pw_s16)(col - 1);
                 mo->effect_y = (pw_s16)row;
@@ -302,14 +303,16 @@ static void hit_mob(pw_monsters *mo, pw_level *lv, const pw_player *p, pw_items 
     case 1:                                         /* 0xCD4B: spawner */
         mo->spawners_left--;
         if (mo->spawners_left == 0) {
-            it->message = PW_MSG_ALL_SPAWNERS;
+            pw_items_post(it, PW_MSG_ALL_SPAWNERS);
             it->score += 5000;
         } else {
-            penalty = PW_TRUE;                      /* TODO: digitized voice 0x3DF2 */
+            pw_items_post(it, PW_MSG_OOPS_MACHINE);
+            penalty = PW_TRUE;
         }
         break;
     case 2:                                         /* 0xCD8C: hit the talking creature */
-        penalty = PW_TRUE;                          /* TODO: digitized voice 0x3E14 */
+        pw_items_post(it, PW_MSG_OOPS_MAIL);
+        penalty = PW_TRUE;
         break;
     case 4:                                         /* 0xCE1C: truck */
         pw_items_score_popup(it, m->x, m->y - 6, 2);
@@ -469,7 +472,8 @@ static void move_mob(pw_monsters *mo, pw_level *lv, const pw_player *p, int i,
 }
 
 /* ------------------------------------------- touching the player (0xD37C) */
-static void touch_player(pw_monsters *mo, pw_level *lv, pw_player *p, pw_items *it, int i)
+/* returns PW_TRUE when monster i was removed (mail read) */
+static pw_bool touch_player(pw_monsters *mo, pw_level *lv, pw_player *p, pw_items *it, int i)
 {
     pw_mob *m;
     int reach_w;     /* di */
@@ -484,7 +488,7 @@ static void touch_player(pw_monsters *mo, pw_level *lv, pw_player *p, pw_items *
     extra_h = 0;
     switch (m->type) {
     case 1: case 5: case 6:
-        return;                                     /* harmless */
+        return PW_FALSE;                                     /* harmless */
     case 7:
     case 8:
         if (m->type == 7) {                         /* 0xD3D3 (type 8 enters at 0xD3DA) */
@@ -504,10 +508,10 @@ static void touch_player(pw_monsters *mo, pw_level *lv, pw_player *p, pw_items *
     default:
         break;
     }
-    if (m->state != -1) return;
+    if (m->state != -1) return PW_FALSE;
     if (!(m->x + reach_w > p->cell_x && m->x < p->cell_x + extra_w + 3 &&
-          m->y - reach_h < p->cell_y && m->y > p->cell_y - 5 - extra_h)) return;
-    if (it->invuln != 0) return;
+          m->y - reach_h < p->cell_y && m->y > p->cell_y - 5 - extra_h)) return PW_FALSE;
+    if (it->invuln != 0) return PW_FALSE;
 
     if (m->type > 6 && m->timer < 2) {
         if (m->timer == 0) {                        /* a window alien wakes up */
@@ -516,15 +520,29 @@ static void touch_player(pw_monsters *mo, pw_level *lv, pw_player *p, pw_items *
                 pw_monsters_anim_remove(mo, lv, m->aux, m->aux);
             }
         }
-        return;
+        return PW_FALSE;
     }
     if (m->type == 2) {
-        it->message = PW_MSG_TALK;                  /* 0x1B3F speech bubble */
-        return;
+        /* 0x1B3F: read the mail - message box, sound 9, +200 popup next to the
+         * player, burst at the machine, and the machine is removed */
+        it->talk_x = m->x;
+        it->talk_y = m->y;
+        pw_items_post(it, PW_MSG_TALK);
+        sfx(it, 9);
+        mo->effect = 1;
+        mo->effect_x = m->x;
+        mo->effect_y = m->y;
+        pw_items_score_popup(it, p->cell_x + 1, p->cell_y - 7, 1);
+        remove_mob(mo, i);
+        return PW_TRUE;
     }
     /* 0xD51A: ouch */
     if (it->health == 0) it->dead = PW_TRUE;
-    sfx(it, SFX_OUCH);                              /* TODO: one-time voice 0x3E36 */
+    sfx(it, SFX_OUCH);
+    if (!it->ouch_shown) {                          /* 0xD535 */
+        pw_items_post(it, PW_MSG_OUCH);
+        it->ouch_shown = PW_TRUE;
+    }
     it->health--;
     if (it->health <= 0) {
         it->health = 0;
@@ -533,6 +551,7 @@ static void touch_player(pw_monsters *mo, pw_level *lv, pw_player *p, pw_items *
         if (m->type != 4) mo->flee[i] = 10;
     }
     it->hud_dirty = PW_TRUE;
+    return PW_FALSE;
 }
 
 /* --------------------------------------------------------- update (0xC566) */
@@ -571,9 +590,9 @@ void pw_monsters_update(pw_monsters *mo, pw_level *lv, pw_player *p, pw_items *i
                     }
                 }
                 sfx(it, SFX_THROW);
-            } else if (!mo->no_ammo_shown) {
-                it->message = PW_MSG_NO_AMMO;       /* TODO: voice 0x3DDA */
-                mo->no_ammo_shown = PW_TRUE;
+            } else if (!it->rats_shown) {
+                pw_items_post(it, PW_MSG_NO_AMMO);  /* 0xC60D */
+                it->rats_shown = PW_TRUE;
             }
         }
     }
@@ -674,7 +693,10 @@ post:
             i--;
             continue;
         }
-        touch_player(mo, lv, p, it, i);
+        if (touch_player(mo, lv, p, it, i)) {
+            i--;                                    /* 0xDB3F: the index steps back */
+            continue;
+        }
 
         /* 0xD58E: window-alien animation frames */
         if (m->timer > 0 && (m->type == 7 || m->type == 8)) {

@@ -18,6 +18,16 @@
 #define PW_MSG_NEED_KEY      (-2)   /* "You need a color-coded key to get through this door." */
 #define PW_MSG_ALL_SHOOTERS  (-3)   /* "Congratulations! You have found all the Salad-Shooters! ..." */
 
+/* messages that are not message-box texts (shown by pw_play.c / pw_ui.c) */
+#define PW_MSG_TALK          (-10)  /* mail machine: 14 lines of the level's mail (0x1B3F)   */
+#define PW_MSG_ALL_SPAWNERS  (-11)  /* text window "Aha! That was the last..." (0x3D4A)    */
+#define PW_MSG_NO_AMMO       (-12)  /* bubble "RATS / NO SALAD" (0x3DDA), once             */
+#define PW_MSG_OOPS_MACHINE  (-13)  /* bubble "OOPS / I HIT A MAIL / MACHINE" (0x3DF2)     */
+#define PW_MSG_OOPS_MAIL     (-14)  /* bubble "OOPS / I DESTROYED MY / MAIL" (0x3E14)      */
+#define PW_MSG_OUCH          (-15)  /* bubble "OUCH" (0x3E36), once                        */
+#define PW_MSG_YIKES         (-16)  /* bubble "YIKES" when falling off the map (0x3D70)    */
+#define PW_MAX_MSGS 4
+
 #define PW_SFX_PICKUP   8
 #define PW_SFX_SHOOTER  9
 #define PW_SFX_KEY      7
@@ -42,7 +52,15 @@ typedef struct {
     pw_s16 popup_tile;         /* DS:6E98                                  */
     /* events for the game loop */
     pw_bool dead;              /* DS:06E0                                  */
-    int     message;           /* PW_MSG_*                                 */
+    int     msgq[PW_MAX_MSGS];  /* PW_MSG_* boxes/bubbles to show, in order  */
+    int     num_msgs;
+    pw_s16  talk_x, talk_y;    /* mail machine position for PW_MSG_TALK    */
+    int     door_step;         /* door opening animation: next step 0..4, -1 none */
+    int     door_si;           /* map cell of that step                    */
+    int     warp_pending;      /* warp being flashed (-1 none)             */
+    int     warp_ticks;        /* ticks into the flash                     */
+    pw_bool ouch_shown;        /* DS:03D6  "OUCH" bubble only once         */
+    pw_bool rats_shown;        /* DS:03D8  "RATS NO SALAD" only once       */
     int     sfx[4];
     int     num_sfx;
     pw_bool hud_dirty;
@@ -51,6 +69,21 @@ typedef struct {
 /* f_0DB46: kind 0..3 adds 100/200/300/1000 points and starts the popup at
  * grid (col,row); kind < 0 only moves the popup position. */
 void pw_items_score_popup(pw_items *it, int col, int row, int kind);
+
+/* Door opening animation (0xDFEF): runs the next step; PW_TRUE while more
+ * steps follow (the original waits 20 timer ticks and redraws between steps). */
+pw_bool pw_items_door_step(pw_items *it, pw_level *lv);
+#define PW_DOOR_STEP_TICKS 20
+
+/* Warps (0x1E91): the flash is 10 steps of 8 timer ticks; colours 1..39 go
+ * white on even steps and, through an off-by-one in the original, take the
+ * colour of the index below on odd steps. Then the player moves. */
+#define PW_WARP_FLASH_STEPS 10
+#define PW_WARP_FLASH_TICKS 8
+void pw_items_finish_warp(pw_items *it, pw_level *lv, pw_player *p);
+
+/* Queue a message box / bubble for the game loop. */
+void pw_items_post(pw_items *it, int msg);
 
 /* New game values (f_05B6A: 5 carrots, 5 vegetables) */
 void pw_items_new_game(pw_items *it);

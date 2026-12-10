@@ -25,6 +25,11 @@ Converted assets added by this builder (so the engine never runs x86 code):
                 width*height bytes mask (1 = drawn, 0 = transparent)
       Pixels are relative to the tile's draw origin (top-left = DI on entry).
 
+Text tables read out of PW1.EXE (unpacked on the fly, never stored as code):
+  "EXE/PW1.ABOUT"  the About box (DS:34E8, 18 lines)
+  "EXE/PW1.ORDER"  the Ordering text (DS:0E8A, 173 lines)
+      lines separated by '\n'
+
 Usage: build_pak.py GAME_DIR [OUT_FILE]      (default OUT_FILE: data/pw.pak)
 """
 import os
@@ -74,6 +79,32 @@ def convert_compiled(data):
     return bytes(out)
 
 
+# PW1.EXE data segment (paragraph 0x2239 of the unpacked image) and its far
+# pointer tables of text lines
+PW1_DS = 0x2239
+PW1_TEXTS = [('EXE/PW1.ABOUT', 0x34E8, 18), ('EXE/PW1.ORDER', 0x0E8A, 173)]
+
+
+def exe_texts(game_dir):
+    """Pull the text tables out of PW1.EXE."""
+    import unlzexe91
+    path = find_file(game_dir, 'PW1.EXE')
+    if path is None:
+        return []
+    exe, _regs = unlzexe91.unpack(open(path, 'rb').read())
+    img = exe[struct.unpack_from('<H', exe, 8)[0] * 16:]
+    ds = PW1_DS * 16
+    out = []
+    for name, table, count in PW1_TEXTS:
+        lines = []
+        for i in range(count):
+            off, seg = struct.unpack_from('<HH', img, ds + table + 4 * i)
+            a = seg * 16 + off
+            lines.append(img[a:img.index(b'\0', a)].decode('latin1'))
+        out.append((name, '\n'.join(lines).encode('latin1')))
+    return out
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__)
@@ -99,6 +130,11 @@ def main():
             items.append((full, body))
             if arc.endswith('.ARC') and re.search(r'\.(T\d+|1[0-2])$', name):
                 items.append((full + '.CT', convert_compiled(body)))
+
+    try:
+        items += exe_texts(game_dir)
+    except (AssertionError, ValueError, IndexError) as e:
+        print('warning: could not read PW1.EXE texts: %s' % e)
 
     header_size = 12 + len(items) * (NAME_LEN + 8)
     offset = header_size
