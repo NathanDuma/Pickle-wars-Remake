@@ -756,3 +756,33 @@ the separate EXEs (not used in the continuous game).
 - Not in the original: holding **Enter** for half a second (60 ticks) skips the cinematic, and while it stays held every following
   cinematic in the queue is skipped too, so holding Enter at start-up goes straight to the main menu (also between levels).
   A short press still does what it did (answers the script's "wait for a key"). Esc still skips one cinematic, as in the original.
+
+## 2026-12-10 — Fix: HUD key box
+
+Keys were drawn straight over the "Pickle Wars ©1993 Karen Crowther" title. The original (0xDE89..0xDEB3) pastes a box first:
+with the first key of a level it puts an 88 × 24 block over the title at x 156, rows 158..181. The block is captured at start-up
+(0x4133) from `STATIC.SPR` at x 40, rows 96..119, the dark framed box under the speech bubble. Then the icons go on top at
+x = 0xA0 + 20·colour, y = 0xA2. When a colour is used up, its icon is cleared to colour 0 (0xDF83). The box stays until the
+level starts again. (Note: the graphics library counts rows from the bottom, like the `.SPR` files.)
+Ported as `pw_items.key_panel` + `draw_hud`. Headless test key `g` gives one key of each colour.
+
+## 2026-12-10 — Christmas version (our addition, `pw_festive.c`)
+
+- **When:** `Platform_GetMonth()` is 12 or 1. SDL (Windows/Mac) reads the local date; `--festive` / `--no-festive` override it.
+  Platforms with no clock (headless, later the N64) return 0, so it is off there. Headless: `--festive 0|1` (0 = hat, 1 = Santa).
+- **Who:** each new game picks the Santa hat or the Santa suit at random (`Platform_Seed()`). The hat is drawn over the player.
+  It sits on the top hair row of each frame, with the bobble at the back: frames 0..12 face right, 13..25 face left (mirrored),
+  and 9/22 are seen from behind. The suit recolours the player frames: clothes red (white shirt and blue/purple clothes by
+  hue), boots black, hair white, and a white beard for Dave. Linda is Mrs. Claus, with no beard. In frames 8/21 the shooter
+  in the hand turns orange.
+- **What:** object tiles (the same numbers in every T set): 35/36 thrown salad → a clementine (two spins), 39 SaladShooter →
+  orange Fruit Shooter, 57 pop can → an original holiday soda can (no real brand), 59 carrot → a slice of cozonac.
+  By tile set: 56 burger (sets 3, 4, 10) → sarmale, 58 pickle (set 10) → cornulete, 58 ice cream (sets 3, 4) → mici,
+  56 purple gem (sets 5, 7, 8) → a bag of seminte. The orb (58 in sets 5/7/8) is not food and stays.
+  HUD (`STATIC.SPR` in memory): the carrot icon becomes cozonac and the shooter icons turn orange.
+- All the art is small text templates of named colours, matched to each level's palette (`nearest`), so no new data files.
+- **Words:** `pw_festive_text()` is applied in `pw_font_draw` / `pw_font_width` and in the bubble letters. That covers message
+  boxes, mail, help, menus, cinematic captions and the window title.
+  It swaps SaladShooter → FruitShooter, salad → fruit, vegetable(s) → clementine(s), carrot(s) → cozonac, burger → sarmale,
+  ice cream → mici. A longer word eats one of two following spaces, so fixed-width mail lines keep their length.
+- Test helper: headless `z` shows every object tile and player frame (with hats) over the screen in the level's palette.

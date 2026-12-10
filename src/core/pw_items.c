@@ -53,6 +53,7 @@ void pw_items_new_game(pw_items *it)
 void pw_items_start_level(pw_items *it, const pw_level *lv)
 {
     memset(it->keys, 0, sizeof(it->keys));
+    it->key_panel = PW_FALSE;
     memset(it->key_msg_shown, 0, sizeof(it->key_msg_shown));
     it->shooters = 0;
     it->shooters_needed = (pw_s16)lv->repl_count[0];
@@ -154,7 +155,8 @@ static void key_or_door(pw_items *it, pw_level *lv, const pw_player *p, int col,
         return;
     }
     if (n % 2) {
-        /* key */
+        /* key: the first one puts the key box over the HUD title (0xDE89) */
+        it->key_panel = PW_TRUE;
         it->keys[colour]++;
         *gcell(lv, col, row) = 0;
         lv->layer[2][map_cell(lv, col, row)] = 1;          /* key graphic gone: backdrop */

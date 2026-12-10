@@ -1,13 +1,14 @@
 /*
  * platform_sdl2.c - Windows / macOS / Linux platform layer (SDL2).
  *
- * Usage: pickle [--viewer] [path/to/pw.pak]
+ * Usage: pickle [--viewer] [--festive | --no-festive] [path/to/pw.pak]
  * Default pack locations tried: data/pw.pak, then next to / above the exe.
  */
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #include "platform.h"
 #include "pak_mem.h"
@@ -495,6 +496,25 @@ static pw_bool open_pak(const char *given)
     return pak_open_file("data/pw.pak");   /* prints the help message */
 }
 
+/* --festive / --no-festive override the date (for trying it out) */
+static int s_month_override = -1;
+
+int Platform_GetMonth(void)
+{
+    time_t now;
+    struct tm *lt;
+
+    if (s_month_override >= 0) return s_month_override;
+    now = time(NULL);
+    lt = localtime(&now);
+    return lt != NULL ? lt->tm_mon + 1 : 0;
+}
+
+pw_u32 Platform_Seed(void)
+{
+    return (pw_u32)time(NULL) ^ (pw_u32)SDL_GetPerformanceCounter();
+}
+
 int main(int argc, char **argv)
 {
     int ticks;
@@ -506,6 +526,10 @@ int main(int argc, char **argv)
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--viewer") == 0) {
             pw_game_set_mode(PW_MODE_VIEWER);
+        } else if (strcmp(argv[i], "--festive") == 0) {
+            s_month_override = 12;
+        } else if (strcmp(argv[i], "--no-festive") == 0) {
+            s_month_override = 6;
         } else {
             pak = argv[i];
         }

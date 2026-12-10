@@ -69,6 +69,14 @@ pw_bool Platform_KeyHeld(int scan);
 /* Next key pressed as a scan code, or 0 when none is waiting. */
 int Platform_GetScan(void);
 
+/* ---- Date ---------------------------------------------------------------- */
+/* Month of the local date, 1..12, or 0 when the platform has no clock (N64):
+ * the Christmas version (pw_festive) runs in December and January. */
+int Platform_GetMonth(void);
+
+/* Any changing number (time based), for choices like Santa or the hat. */
+pw_u32 Platform_Seed(void);
+
 /* ---- Joystick ------------------------------------------------------------ */
 /* The first game controller / joystick as PW_BTN_* bits (stick or d-pad =
  * LEFT/RIGHT/UP/DOWN with a 50 % dead zone like the original, first button =

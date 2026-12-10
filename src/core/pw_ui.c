@@ -3,6 +3,7 @@
  */
 #include <string.h>
 #include "pw_ui.h"
+#include "pw_festive.h"
 #include "pw_gfx.h"
 
 /* colours (palette P5) */
@@ -107,6 +108,7 @@ static int bubble_line(pw_u8 *fb, const pw_u8 *page, const char *s, int x, int y
 {
     int c;
 
+    s = pw_festive_text(s);
     for (; s != NULL && *s != '\0'; s++) {
         if (*s == ' ') {
             x += 4;

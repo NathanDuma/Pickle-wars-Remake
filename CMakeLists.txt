@@ -16,6 +16,7 @@ add_library(pwcore STATIC
     src/core/pw_music.c
     src/core/pw_cine.c
     src/core/pw_keys.c
+    src/core/pw_festive.c
     src/core/pw_world.c
     src/core/pw_player.c
     src/core/pw_items.c

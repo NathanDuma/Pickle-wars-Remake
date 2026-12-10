@@ -8,11 +8,13 @@
  *     . = nothing   L/R/U/D = arrows   J = jump   F = fire   E = enter   X = escape
  *     P = PgUp      N = PgDn
  *     %ENN = play demo PWe.RNN   --trace prints the game state every frame
+ *     g = give one key of each colour
  *     {ABC} = hold keys A, B, C (scan codes) for one frame
  *     a/b = PW3 final red button 0/1   c = break the PW3 machine   k = die
  *   A frame is written after every script step: OUTDIR/frame_0000.ppm ...
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "platform.h"
@@ -22,6 +24,11 @@
 
 static const char *s_outdir;
 static int s_trace;                     /* --trace: print pw_play_debug_state each frame */
+static int s_month;                     /* 0: no clock, as on the N64 */
+static pw_u32 s_seed;
+
+int Platform_GetMonth(void) { return s_month; }
+pw_u32 Platform_Seed(void) { return s_seed; }
 static int s_frame;
 static pw_u32 s_buttons;
 
@@ -196,6 +203,10 @@ int main(int argc, char **argv)
         if (argc > a && strcmp(argv[a], "--viewer") == 0) {
             pw_game_set_mode(PW_MODE_VIEWER);
             a++;
+        } else if (argc > a + 1 && strcmp(argv[a], "--festive") == 0) {
+            s_month = 12;                       /* --festive SEED: 0 = hat, 1 = Santa */
+            s_seed = (pw_u32)atoi(argv[a + 1]);
+            a += 2;
         } else if (argc > a && strcmp(argv[a], "--trace") == 0) {
             s_trace = 1;
             a++;
@@ -207,7 +218,7 @@ int main(int argc, char **argv)
         }
     }
     if (argc < a + 3) {
-        fprintf(stderr, "usage: pickle_headless [--viewer] [--intro] [--trace] PAK OUTDIR SCRIPT\n");
+        fprintf(stderr, "usage: pickle_headless [--viewer] [--intro] [--trace] [--festive 0|1] PAK OUTDIR SCRIPT\n");
         return 2;
     }
     if (!pak_open_file(argv[a])) {
@@ -254,6 +265,12 @@ int main(int argc, char **argv)
             int lv = 0;
             if (i + 2 < n) { lv = (script[i + 1] - '0') * 10 + (script[i + 2] - '0'); i += 2; }
             pw_play_debug_post(-200 - lv);
+            s_buttons = 0;
+        } else if (script[i] == 'z') {           /* z = tile sheet on/off */
+            pw_play_debug_post(-92);
+            s_buttons = 0;
+        } else if (script[i] == 'g') {           /* g = one key of each colour */
+            pw_play_debug_post(-93);
             s_buttons = 0;
         } else if (script[i] == 'a' || script[i] == 'b' || script[i] == 'c' || script[i] == 'k') {
             /* a/b = PW3 final red button 0/1, c = break the machine, k = die */

@@ -44,6 +44,7 @@ typedef struct {
     pw_u8  keys[4];            /* DS:3D5C keys held, per colour            */
     pw_u8  key_msg_shown[4];   /* DS:3D62                                  */
     pw_u8  key_tile[4];        /* DS:9298 T-set tile used for the HUD icon */
+    pw_bool key_panel;         /* the key box covers the HUD title (0xDE95) */
     pw_s16 invuln;             /* DS:0490 frames of blinking after a hit   */
     pw_s16 difficulty;         /* DS:3288 (2 = hazards kill at once)       */
     /* score popup */

@@ -30,6 +30,7 @@
 #include "pw_music.h"
 #include "pw_cine.h"
 #include "pw_keys.h"
+#include "pw_festive.h"
 #include "../platform/platform.h"
 
 #define DEFAULT_SPEED 8          /* DS:6E0A */
@@ -158,6 +159,7 @@ static void start_level(int index)
         s_need_caption = PW_TRUE;
         return;
     }
+    pw_festive_apply(&s_world);             /* December / January only */
     if (s_audio_episode != (s_world.episode == 1 ? 1 : 2)) {
         s_audio_episode = s_world.episode == 1 ? 1 : 2;
         Platform_AudioLock(PW_TRUE);
@@ -343,6 +345,8 @@ pw_bool pw_play_init(void)
     }
     s_speed = DEFAULT_SPEED;
     load_config();
+    pw_festive_init();
+    pw_festive_new_game(Platform_Seed());
     s_ticks = 0;
     s_quit = PW_FALSE;
     s_prev_buttons = 0;
@@ -1082,6 +1086,7 @@ static void game_over(void)
     {
         pw_s32 final = s_items.score;
         s_played = PW_FALSE;
+        pw_festive_new_game(Platform_Seed() + (pw_u32)s_total_ticks);
         pw_items_new_game(&s_items);        /* clears door/warp state: before start_level */
         s_items.difficulty = s_difficulty;
         s_best_level = 0;
@@ -1220,6 +1225,7 @@ static void boss_fall_step(void)
 
 #define ENTER_SKIP_TICKS 60                 /* 0.5 s of the 120 Hz timer */
 static int s_enter_hold;
+static pw_bool s_debug_sheet;        /* test: object tiles + player frames */
 
 static void cine_tick(pw_u32 buttons)
 {
@@ -1818,12 +1824,30 @@ static void draw_popup(const pw_rect *view)
     }
 }
 
-/* HUD: key icons (image 0xDEBA: x = 0xA0 + 20*colour, y = 0xA2) */
+/* HUD keys. With the first key of a level the original pastes an 88 x 24 box
+ * (captured from STATIC.SPR at x 40, rows 96..119, init 0x4133) over the
+ * "Pickle Wars (c)1993" title at x 156, rows 158..181 (0xDE95; the graphics
+ * library counts rows from the bottom), then draws each colour's icon at
+ * x = 0xA0 + 20*colour, y = 0xA2 (0xDEBA). A colour used up is cleared to
+ * black (0xDF83). The box stays until the level starts again. */
+#define KEYBOX_SRC_X 40
+#define KEYBOX_SRC_Y 96
+#define KEYBOX_X     156
+#define KEYBOX_Y     158
+#define KEYBOX_W     88
+#define KEYBOX_H     24
+
 static void draw_hud(void)
 {
     pw_rect all;
     int c;
+    int r;
     all.x = 0; all.y = 0; all.w = PW_SCREEN_W; all.h = PW_SCREEN_H;
+    if (!s_items.key_panel || s_world.hud == NULL) return;
+    for (r = 0; r < KEYBOX_H; r++) {
+        memcpy(s_fb + (KEYBOX_Y + r) * PW_SCREEN_W + KEYBOX_X,
+               s_world.hud + (KEYBOX_SRC_Y + r) * PW_SCREEN_W + KEYBOX_SRC_X, KEYBOX_W);
+    }
     for (c = 0; c < 4; c++) {
         if (s_items.keys[c] && s_items.key_tile[c] < s_world.objects.count) {
             pw_draw_ctile(s_fb, &all, &s_world.objects.tile[s_items.key_tile[c]], 0xA0 + 20 * c, 0xA2);
@@ -1851,11 +1875,11 @@ void pw_play_draw(void)
         if (!s_world.ok) {
             pw_strcat(caption, " (failed to load)", sizeof(caption));
         }
-        pw_strcat(caption, "   carrots ", sizeof(caption));
+        pw_strcat(caption, pw_festive_text("   carrots "), sizeof(caption));
         pw_strcat_int(caption, s_items.health, sizeof(caption));
         pw_strcat(caption, "  score ", sizeof(caption));
         pw_strcat_int(caption, (int)s_items.score, sizeof(caption));
-        pw_strcat(caption, "  SaladShooters ", sizeof(caption));
+        pw_strcat(caption, pw_festive_text("  SaladShooters "), sizeof(caption));
         pw_strcat_int(caption, s_items.shooters, sizeof(caption));
         pw_strcat(caption, "/", sizeof(caption));
         pw_strcat_int(caption, s_items.shooters_needed, sizeof(caption));
@@ -1872,6 +1896,7 @@ void pw_play_draw(void)
         if (spr >= 0 && spr < s_world.player.count && !s_player_hidden) {
             /* image 0xBABD: drawn at (screen x, screen y - 44) */
             pw_draw_ctile(s_fb, &view, &s_world.player.tile[spr], s_player.scr_x, s_player.scr_y - 44);
+            pw_festive_draw_hat(s_fb, &view, spr, s_player.scr_x, s_player.scr_y - 44);
         }
         pw_world_draw_front(&s_world, s_fb, s_player.cam_x, s_player.cam_y);
         draw_popup(&view);
@@ -1886,6 +1911,19 @@ void pw_play_draw(void)
     if (s_items.warp_pending >= 0) {
         Platform_Present(s_fb, flash_palette());
     } else {
+    if (s_debug_sheet) {
+        pw_rect all;
+        int i;
+        all.x = 0; all.y = 0; all.w = PW_SCREEN_W; all.h = PW_SCREEN_H;
+        memset(s_fb, 0, PW_SCREEN_W * PW_SCREEN_H);
+        for (i = 0; i < s_world.objects.count; i++) {
+            pw_draw_ctile(s_fb, &all, &s_world.objects.tile[i], (i % 20) * 16, (i / 20) * 17);
+        }
+        for (i = 0; i < s_world.player.count; i++) {
+            pw_draw_ctile(s_fb, &all, &s_world.player.tile[i], (i % 13) * 24, 100 + (i / 13) * 50);
+            pw_festive_draw_hat(s_fb, &all, i, (i % 13) * 24, 100 + (i / 13) * 50);
+        }
+    }
         Platform_Present(s_fb, s_world.palette);
     }
 }
@@ -1915,6 +1953,16 @@ void pw_play_debug_post(int msg)
     }
     if (msg == -95) {                       /* PW3 finale: the machine breaks */
         if (is_final_level()) s_boss_fall = 1;
+        return;
+    }
+    if (msg == -92) {                       /* test: tile sheet over the screen */
+        s_debug_sheet = !s_debug_sheet;
+        return;
+    }
+    if (msg == -93) {                       /* test: one key of each colour */
+        int c;
+        for (c = 0; c < 4; c++) s_items.keys[c]++;
+        s_items.key_panel = PW_TRUE;
         return;
     }
     if (msg == -94) {                       /* die */

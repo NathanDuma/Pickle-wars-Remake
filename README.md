@@ -34,6 +34,12 @@ Both are kept in `CONFIG.PW1`.
 Cheats from the original: hold **E + L + M** for 20 carrots and 20 more vegetables (your score goes back to 0);
 hold **A + R + C**, then type a level number and Enter to jump there, **F** to finish the level, or **L** to show the level number.
 
+**Christmas version:** from 1 December to 31 January (by the computer's date, Windows and Mac only) the game turns festive.
+Each new game picks at random between a Santa hat and the full Santa suit (Mrs. Claus for Linda). SaladShooters become
+Fruit Shooters, you throw clementines, carrots become cozonac, and the food is Romanian: sarmale, cornulete, mici and bags of
+seminte, plus a holiday soda can. The texts (messages, mail, help) change to match.
+`pickle.exe --festive` turns it on any time of year; `--no-festive` turns it off.
+
 `pickle.exe --viewer` (or `run.bat -Viewer`) starts the **level viewer**: arrows scroll, PgUp/PgDn change level, Enter switches to the
 screen browser (Left/Right screen, Up/Down palette).
 

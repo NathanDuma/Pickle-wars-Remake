@@ -2,6 +2,7 @@
  * pw_font.c - see pw_font.h.
  */
 #include "pw_font.h"
+#include "pw_festive.h"
 
 #define FONT_CHARS  96
 #define FONT_BITS   194
@@ -25,6 +26,7 @@ int pw_font_width(const pw_font *f, const char *s)
     int w;
     unsigned c;
 
+    s = pw_festive_text(s);
     w = 0;
     if (!f->ok) {
         return 0;
@@ -110,6 +112,7 @@ int pw_font_draw(pw_u8 *fb, const pw_rect *clip, const pw_font *f, const char *s
     if (!f->ok) {
         return x;
     }
+    s = pw_festive_text(s);
     for (; *s != '\0'; s++) {
         c = (unsigned char)*s;
         if (c == 0x7F) {
