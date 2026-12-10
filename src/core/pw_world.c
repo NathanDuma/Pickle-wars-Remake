@@ -3,6 +3,7 @@
  */
 #include <string.h>
 #include "pw_world.h"
+#include "pw_lang.h"
 #include "pw_spr.h"
 #include "pw_bytes.h"
 #include "pw_arena.h"
@@ -288,6 +289,11 @@ pw_bool pw_world_load(pw_world *w, int index)
     idx = pw_asset_find2(entry, mis, NULL);
     if (idx >= 0) {
         Platform_LoadAsset(idx, w->palette, PW_PALETTE_BYTES);
+        /* colour 0 is black on screen in the original (the strip under the
+         * HUD and the inside of the key box; the P5 file says dark teal) */
+        w->palette[0] = 0;
+        w->palette[1] = 0;
+        w->palette[2] = 0;
     }
     entry[0] = '\0';
     pw_strcat(entry, w->episode == 1 ? "PW1.FT0" : "PW.FT0", sizeof(entry));
@@ -300,10 +306,25 @@ pw_bool pw_world_load(pw_world *w, int index)
     pw_strcat(entry, "PW", sizeof(entry));
     pw_strcat_int(entry, w->episode, sizeof(entry));
     pw_strcat(entry, ".15", sizeof(entry));
-    load_mail(w, pw_asset_find2(entry, mis, NULL));
+    pw_world_reload_mail(w);
 
     w->ok = (w->hud != NULL && w->back != NULL && w->drop != NULL);
     return w->ok;
+}
+
+/* the mail of this level, in the language in use (pw_lang) */
+void pw_world_reload_mail(pw_world *w)
+{
+    char entry[24];
+    int idx;
+
+    entry[0] = '\0';
+    pw_strcat(entry, "PW", sizeof(entry));
+    pw_strcat_int(entry, w->episode, sizeof(entry));
+    pw_strcat(entry, ".15", sizeof(entry));
+    idx = pw_lang_asset(entry);
+    if (idx < 0) idx = pw_asset_find2(entry, w->episode == 1 ? "PW1.MIS" : "PW.MIS", NULL);
+    load_mail(w, idx);
 }
 
 void pw_world_animate(pw_world *w, int *counter)

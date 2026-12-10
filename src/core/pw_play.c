@@ -31,6 +31,7 @@
 #include "pw_cine.h"
 #include "pw_keys.h"
 #include "pw_festive.h"
+#include "pw_lang.h"
 #include "../platform/platform.h"
 
 #define DEFAULT_SPEED 8          /* DS:6E0A */
@@ -55,7 +56,7 @@ enum { MODAL_NONE, MODAL_MSGBOX, MODAL_BUBBLE, MODAL_TEXTWIN, MODAL_MENU, MODAL_
        MODAL_INPUT, MODAL_SCORES, MODAL_NOTE, MODAL_REDEFINE, MODAL_CHEAT };
 /* what a menu / yes-no box / input is for */
 enum { ASK_QUIT, ASK_SOUND, ASK_MAIN, ASK_OPTIONS, ASK_DIFFICULTY, ASK_SAVE, ASK_RESTORE,
-       ASK_SAVE_NAME, ASK_HIGH_NAME, ASK_TRY_AGAIN, ASK_JOYSTICK };
+       ASK_SAVE_NAME, ASK_HIGH_NAME, ASK_TRY_AGAIN, ASK_JOYSTICK, ASK_LANGUAGE };
 static pw_bool s_try_again;          /* restart the final level without asking */
 static void open_menu_id(int ask);
 static void modal_tick(pw_u32 pressed);
@@ -191,7 +192,7 @@ static void start_level(int index)
 
 static void save_config(void)
 {
-    pw_u8 b[11];
+    pw_u8 b[13];
     int n = 0;
     int i;
 
@@ -201,12 +202,13 @@ static void save_config(void)
         for (i = 0; i < 5; i++) b[n++] = s_keys[i];
     }
     b[n++] = (pw_u8)(s_joystick ? 1 : 0); b[n++] = 0;
+    b[n++] = (pw_u8)pw_lang_setting(); b[n++] = 0;          /* ours: language */
     Platform_FileWrite("CONFIG.PW1", b, (pw_u32)n);
 }
 
 static void load_config(void)
 {
-    pw_u8 b[11];
+    pw_u8 b[13];
     pw_u32 len = Platform_FileRead("CONFIG.PW1", b, sizeof(b));
     int n = 4;
     int i;
@@ -219,6 +221,7 @@ static void load_config(void)
         for (i = 0; i < 5; i++) s_keys[i] = b[n++];
     }
     s_joystick = (pw_bool)(b[n] != 0);
+    if (len >= (pw_u32)n + 4) pw_lang_set(b[n + 2]);           /* ours: language */
 }
 
 /* the custom keys (0xE25E: they are checked before the fixed ones, which keep
@@ -344,6 +347,7 @@ pw_bool pw_play_init(void)
         return PW_FALSE;
     }
     s_speed = DEFAULT_SPEED;
+    pw_lang_init();
     load_config();
     pw_festive_init();
     pw_festive_new_game(Platform_Seed());
@@ -680,7 +684,8 @@ static int load_lines(const char *a, const char *b, int first, int max)
     int col;
     int idx;
 
-    idx = Platform_AssetFind(a);
+    idx = pw_lang_asset(a);                         /* Romanian version, if in use */
+    if (idx < 0) idx = Platform_AssetFind(a);
     if (idx < 0 && b != NULL) idx = Platform_AssetFind(b);
     s_help_n = 0;
     if (idx < 0 || Platform_AssetSize(idx) > sizeof(buf)) return 0;
@@ -750,10 +755,12 @@ static void open_menu_id(int ask)
         "Play game      ", "Instructions", "Ordering", "Game options", "Demo",
         "Story", "High scores", "About", "Read mail", "Quit"
     };
-    static const char *const k_opts[7] = {
+    static const char *const k_opts[8] = {
         "Back to game", "Save game", "Restore game", "Difficulty",
-        "Keyboard redefine", "Joystick", "Music & sound"
+        "Keyboard redefine", "Joystick", "Music & sound",
+        "Language"                                  /* ours */
     };
+    static const char *const k_lang[3] = { "Automatic", "English", "Romanian" };
     static const char *const k_diff[3] = { "Easy", "Medium", "Hard" };
     static const char *const k_sound[4] = {
         "Sound & music on", "Music off", "All sound off", "Choose new soundcard"
@@ -772,7 +779,11 @@ static void open_menu_id(int ask)
         set_menu("   MAIN MENU", rows, 10);
         break;
     case ASK_OPTIONS:
-        set_menu("  OPTIONS", k_opts, 7);
+        set_menu("  OPTIONS", k_opts, 8);
+        break;
+    case ASK_LANGUAGE:
+        set_menu("LANGUAGE", k_lang, 3);
+        s_menu.sel = pw_lang_setting();
         break;
     case ASK_DIFFICULTY:
         set_menu("DIFFICULTY", k_diff, 3);
@@ -941,8 +952,19 @@ static void menu_done(int r)
             from_menu(ASK_OPTIONS);
             open_menu_id(ASK_SOUND);
             break;
+        case 7:                                     /* ours: Language */
+            from_menu(ASK_OPTIONS);
+            open_menu_id(ASK_LANGUAGE);
+            break;
         default:                                    /* Back / Esc */
             break;
+        }
+        break;
+    case ASK_LANGUAGE:
+        if (r >= 0) {
+            pw_lang_set(r);
+            save_config();
+            pw_world_reload_mail(&s_world);
         }
         break;
     case ASK_DIFFICULTY:
@@ -1225,7 +1247,7 @@ static void boss_fall_step(void)
 
 #define ENTER_SKIP_TICKS 60                 /* 0.5 s of the 120 Hz timer */
 static int s_enter_hold;
-static pw_bool s_debug_sheet;        /* test: object tiles + player frames */
+static int s_debug_sheet;            /* test: 1 object tiles + player frames, 2 the BACK sheet */
 
 static void cine_tick(pw_u32 buttons)
 {
@@ -1895,7 +1917,8 @@ void pw_play_draw(void)
         spr = pw_player_sprite(&s_player);
         if (spr >= 0 && spr < s_world.player.count && !s_player_hidden) {
             /* image 0xBABD: drawn at (screen x, screen y - 44) */
-            pw_draw_ctile(s_fb, &view, &s_world.player.tile[spr], s_player.scr_x, s_player.scr_y - 44);
+            pw_draw_ctile(s_fb, &view, &s_world.player.tile[spr],
+                          s_player.scr_x + pw_festive_frame_dx(spr), s_player.scr_y - 44);
             pw_festive_draw_hat(s_fb, &view, spr, s_player.scr_x, s_player.scr_y - 44);
         }
         pw_world_draw_front(&s_world, s_fb, s_player.cam_x, s_player.cam_y);
@@ -1911,7 +1934,9 @@ void pw_play_draw(void)
     if (s_items.warp_pending >= 0) {
         Platform_Present(s_fb, flash_palette());
     } else {
-    if (s_debug_sheet) {
+    if (s_debug_sheet == 2 && s_world.back != NULL) {
+        memcpy(s_fb, s_world.back, PW_SCREEN_W * PW_SCREEN_H);
+    } else if (s_debug_sheet) {
         pw_rect all;
         int i;
         all.x = 0; all.y = 0; all.w = PW_SCREEN_W; all.h = PW_SCREEN_H;
@@ -1920,7 +1945,7 @@ void pw_play_draw(void)
             pw_draw_ctile(s_fb, &all, &s_world.objects.tile[i], (i % 20) * 16, (i / 20) * 17);
         }
         for (i = 0; i < s_world.player.count; i++) {
-            pw_draw_ctile(s_fb, &all, &s_world.player.tile[i], (i % 13) * 24, 100 + (i / 13) * 50);
+            pw_draw_ctile(s_fb, &all, &s_world.player.tile[i], (i % 13) * 24 + pw_festive_frame_dx(i), 100 + (i / 13) * 50);
             pw_festive_draw_hat(s_fb, &all, i, (i % 13) * 24, 100 + (i / 13) * 50);
         }
     }
@@ -1956,7 +1981,7 @@ void pw_play_debug_post(int msg)
         return;
     }
     if (msg == -92) {                       /* test: tile sheet over the screen */
-        s_debug_sheet = !s_debug_sheet;
+        s_debug_sheet = (s_debug_sheet + 1) % 3;
         return;
     }
     if (msg == -93) {                       /* test: one key of each colour */

@@ -786,3 +786,13 @@ Ported as `pw_items.key_panel` + `draw_hud`. Headless test key `g` gives one key
   It swaps SaladShooter → FruitShooter, salad → fruit, vegetable(s) → clementine(s), carrot(s) → cozonac, burger → sarmale,
   ice cream → mici. A longer word eats one of two following spaces, so fixed-width mail lines keep their length.
 - Test helper: headless `z` shows every object tile and player frame (with hats) over the screen in the level's palette.
+- **Fixes after the first try:**
+  - The food also lives in the `BACK*.SPR` sheets: cells 235..239 hold the shooter and the four foods over a background,
+    for maps that place pickups as background cells. `back_patch` finds the item where the original object tile matches the
+    cell, fills its pixels from the nearest background pixel of the row, then draws the new food. The PW1 pickle is drawn
+    differently there, so for it the green pixels are taken instead.
+  - The soda can is now blue with a red and a white band (no logo, no name).
+  - Hat on the ladder (back-view frames 9/22): the raised hands share the hair colours. The head is now the first row with
+    4+ hair-coloured pixels in a row.
+  - Mrs. Claus keeps her own hair, because her long hair turned white looked like a beard.
+- The N64 does have a clock if an EverDrive 64 with RTC is present; the N64 platform layer should read it.

@@ -70,8 +70,9 @@ pw_bool Platform_KeyHeld(int scan);
 int Platform_GetScan(void);
 
 /* ---- Date ---------------------------------------------------------------- */
-/* Month of the local date, 1..12, or 0 when the platform has no clock (N64):
- * the Christmas version (pw_festive) runs in December and January. */
+/* Month of the local date, 1..12, or 0 when there is no clock. The
+ * Christmas version (pw_festive) runs in December and January. The N64 port
+ * should read the EverDrive 64's real-time clock when there is one. */
 int Platform_GetMonth(void);
 
 /* Any changing number (time based), for choices like Santa or the hat. */

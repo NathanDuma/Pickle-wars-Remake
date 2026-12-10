@@ -34,6 +34,10 @@ int     pw_festive_style(void);
 /* Change the loaded level's sprites and HUD (call after pw_world_load). */
 void    pw_festive_apply(pw_world *w);
 
+/* Fat Santa frames are wider: draw player frame `frame` this many pixels
+ * to the side (0 normally). The hat keeps the unshifted position. */
+int     pw_festive_frame_dx(int frame);
+
 /* Draw the Santa hat on player frame `frame` drawn at (x, y). */
 void    pw_festive_draw_hat(pw_u8 *fb, const pw_rect *clip, int frame, int x, int y);
 

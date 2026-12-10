@@ -39,6 +39,8 @@ static const fcolour k_colours[] = {
     { 'm', 150,  80,  40 },             /* grilled meat */
     { 'M',  75,  35,  15 },             /* grill marks  */
     { 'U', 235, 200,  40 },             /* mustard      */
+    { 'A',  30,  70, 200 },             /* soda blue    */
+    { 'a',  15,  35, 120 },             /* dark blue    */
     { 'K',  25,  25,  25 }              /* black      */
 };
 #define NUM_COLOURS (sizeof(k_colours) / sizeof(k_colours[0]))
@@ -116,21 +118,21 @@ static const char *const k_clementine[16] = {
     "................"
 };
 
-static const char *const k_can[16] = {          /* an original holiday soda can */
+static const char *const k_can[16] = {          /* a blue soda can with red and white bands */
     "..SSSSSSSSS..",
     ".SwwwwwwwwwS.",
-    ".rRRRRRRRRRr.",
-    ".rRWRRRRRRRr.",
-    ".rRWRRRRRRRr.",
-    ".rWWWWWWWWWr.",
-    ".rWGGWWWGGWr.",
-    ".rWWGGRGGWWr.",
-    ".rWGGWRWGGWr.",
-    ".rWWWWWWWWWr.",
-    ".rRRRRRRRRRr.",
-    ".rRWRRRRRRRr.",
+    ".aAAAAAAAAAa.",
+    ".aAAWAAAAAAa.",
+    ".aAAWAAAAAAa.",
+    ".aWWWWWWWWWa.",
     ".rRRRRRRRRRr.",
     ".rRRRRRRRRRr.",
+    ".aWWWWWWWWWa.",
+    ".aAAWAAAAAAa.",
+    ".aAAWAAAAAAa.",
+    ".aAAAAAAAAAa.",
+    ".aAAAAAAAAAa.",
+    ".aAAAAAAAAAa.",
     ".SwwwwwwwwwS.",
     "..SSSSSSSSS.."
 };
@@ -360,6 +362,72 @@ static void hud_cozonac(pw_u8 *page)
     }
 }
 
+/* ------------------------------------------------------- BACK sheet items */
+
+/* The BACK*.SPR sheets hold a second copy of the pickups (cells 235..239:
+ * shooter, 56, 57, 58, 59) drawn over a background, used where the map puts
+ * them as background cells. The item's pixels are where the original object
+ * tile (masked) matches the cell; they are filled from the nearest other
+ * pixel of the row, then the new sprite is drawn over them. */
+#define BACK_CELL_X(n) (((n) % 20) * 16)
+#define BACK_CELL_Y(n) (((n) / 20) * 16)
+
+static void back_patch(pw_u8 *page, const pw_u8 *pal, int cell, const pw_ctile *orig,
+                       const pw_ctile *repl, pw_bool orange, pw_bool green_fallback)
+{
+    static pw_u8 erase[16][16];
+    int cx = BACK_CELL_X(cell), cy = BACK_CELL_Y(cell);
+    int x, y, d, hit = 0, total = 0;
+    pw_u8 *row;
+
+    if (orig == NULL || orig->w == 0 || orig->w > 16 || orig->h > 16) return;
+    memset(erase, 0, sizeof(erase));
+    for (y = 0; y < orig->h; y++) {
+        for (x = 0; x < orig->w; x++) {
+            if (!orig->mask[y * orig->w + x]) continue;
+            total++;
+            erase[y][x] = 1;                            /* everything under the item */
+            if (page[(cy + y) * PW_SCREEN_W + cx + x] == orig->pix[y * orig->w + x]) hit++;
+        }
+    }
+    if (total == 0 || hit * 10 < total * 4) {
+        /* drawn differently in the sheet (the pickle): take its green pixels */
+        if (!green_fallback) return;
+        memset(erase, 0, sizeof(erase));
+        for (y = 0; y < 16; y++) {
+            for (x = 0; x < 16; x++) {
+                int h, sat, v;
+                hsv(pal, page[(cy + y) * PW_SCREEN_W + cx + x], &h, &sat, &v);
+                if (h >= 60 && h <= 170 && sat > 30) erase[y][x] = 1;
+            }
+        }
+    }
+    for (y = 0; y < 16; y++) {
+        row = page + (cy + y) * PW_SCREEN_W + cx;
+        for (x = 0; x < 16; x++) {
+            if (!erase[y][x]) continue;
+            if (orange) {
+                if (y < orig->h && x < orig->w && row[x] == orig->pix[y * orig->w + x]) {
+                    row[x] = (pw_u8)to_orange(pal, row[x]);
+                }
+                continue;
+            }
+            for (d = 1; d < 16; d++) {                  /* nearest background pixel */
+                if (x - d >= 0 && !erase[y][x - d]) { row[x] = row[x - d]; break; }
+                if (x + d < 16 && !erase[y][x + d]) { row[x] = row[x + d]; break; }
+            }
+        }
+    }
+    if (repl == NULL) return;
+    for (y = 0; y < repl->h && y < 16; y++) {
+        for (x = 0; x < repl->w && x < 16; x++) {
+            if (repl->mask[y * repl->w + x]) {
+                page[(cy + y) * PW_SCREEN_W + cx + x] = repl->pix[y * repl->w + x];
+            }
+        }
+    }
+}
+
 /* ------------------------------------------------------------------- player */
 
 #define MAX_FRAMES 32
@@ -368,6 +436,88 @@ static pw_s16 s_hat_y[MAX_FRAMES];
 static signed char s_hat_dir[MAX_FRAMES];   /* 1 right, -1 left, 0 back */
 static int s_frames;
 static int s_player_pal_ok;
+static pw_s16 s_frame_dx[MAX_FRAMES];   /* fat Santa frames are wider: draw shift */
+
+#define FAT_PAD 4
+
+/* Fat Santa: a round belly in front, a black belt with a gold buckle.
+ * The frame gets FAT_PAD columns on each side (drawn FAT_PAD to the left). */
+static void make_fat(pw_ctile *t, int f, int dir, int hy, int cx)
+
+{
+    static const pw_u8 k_bulge[10] = { 1, 3, 4, 5, 6, 6, 6, 5, 4, 2 };
+    int w2 = t->w + 2 * FAT_PAD, h = t->h, n2 = w2 * h;
+    pw_u8 *pix = (pw_u8 *)pw_arena_alloc((pw_u32)(n2 * 2));
+    pw_u8 *mask;
+    int x, y, k, a, lo, hi, red = colour_index('R'), dred = colour_index('r');
+    int belt;
+
+    if (pix == NULL) return;
+    mask = pix + n2;
+    memset(pix, 0, (size_t)(n2 * 2));
+    for (y = 0; y < h; y++) {
+        for (x = 0; x < t->w; x++) {
+            pix[y * w2 + x + FAT_PAD] = t->pix[y * t->w + x];
+            mask[y * w2 + x + FAT_PAD] = t->mask[y * t->w + x];
+        }
+    }
+    cx += FAT_PAD;
+    belt = hy + 20;
+    for (k = 0; k < 10; k++) {
+        y = hy + 13 + k;
+        if (y < 0 || y >= h) continue;
+        /* the widest run of red in the row is the body */
+        {
+            int run = 0, best = 0, bx;
+            lo = hi = -1;
+            for (bx = 0; bx <= w2; bx++) {
+                if (bx < w2 && mask[y * w2 + bx] &&
+                    (pix[y * w2 + bx] == red || pix[y * w2 + bx] == dred)) {
+                    run++;
+                } else {
+                    if (run > best) { best = run; lo = bx - run; hi = bx - 1; }
+                    run = 0;
+                }
+            }
+            if (best < 3) continue;
+        }
+        a = k_bulge[k];
+        for (x = 1; x <= a; x++) {
+            int front = dir >= 0 ? hi + x : lo - x;
+            int back = dir >= 0 ? lo - x : hi + x;
+            if (front >= 0 && front < w2 && !mask[y * w2 + front]) {
+                pix[y * w2 + front] = (pw_u8)(x == a ? dred : red);
+                mask[y * w2 + front] = 1;
+            }
+            if ((dir == 0 ? x <= a / 2 : x <= a / 3) && back >= 0 && back < w2 && !mask[y * w2 + back]) {
+                pix[y * w2 + back] = (pw_u8)(x == a / 2 ? dred : red);
+                mask[y * w2 + back] = 1;
+            }
+        }
+        if (dir >= 0) hi += a; else lo -= a;
+        if (dir == 0) lo -= a / 2; else if (dir > 0) lo -= a / 3; else hi += a / 3;
+        if (y == belt || y == belt + 1) {                   /* belt and buckle */
+            for (x = lo; x <= hi; x++) {
+                if (x >= 0 && x < w2 && mask[y * w2 + x]) pix[y * w2 + x] = (pw_u8)colour_index('K');
+            }
+            for (x = 0; x < 2; x++) {
+                int bx = dir >= 0 ? hi - 2 - x : lo + 2 + x;
+                if (dir == 0) bx = cx + x;
+                if (bx >= 0 && bx < w2 && mask[y * w2 + bx]) pix[y * w2 + bx] = (pw_u8)colour_index('U');
+            }
+        }
+    }
+    t->w = (pw_u16)w2;
+    t->pix = pix;
+    t->mask = mask;
+    s_frame_dx[f] = (pw_s16)-FAT_PAD;
+}
+
+int pw_festive_frame_dx(int frame)
+{
+    if (!s_active || frame < 0 || frame >= MAX_FRAMES || !s_player_pal_ok) return 0;
+    return s_frame_dx[frame];
+}
 
 static pw_bool is_hair(const pw_u8 *hair, int idx) { return (pw_bool)(hair[idx] != 0); }
 
@@ -381,6 +531,7 @@ static void study_player(pw_ctileset *set, const pw_u8 *pal, int linda)
 
     memset(hair, 0, sizeof(hair));
     s_frames = set->count < MAX_FRAMES ? set->count : MAX_FRAMES;
+    memset(s_frame_dx, 0, sizeof(s_frame_dx));
     /* hair colours: the top rows of the standing frame (1) */
     t = &set->tile[1];
     for (y = 0, n = 0; y < t->h && n < 3; y++) {
@@ -395,16 +546,34 @@ static void study_player(pw_ctileset *set, const pw_u8 *pal, int linda)
     }
     for (f = 0; f < s_frames; f++) {
         t = &set->tile[f];
+        /* the head is the first row with a run of 4+ hair-coloured pixels
+         * (raised hands share some of those colours but are narrower) */
         hy = -1; hx0 = 999; hx1 = -1;
-        for (y = 0; y < t->h && (hy < 0 || y <= hy + 2); y++) {
+        for (y = 0; y < t->h && hy < 0; y++) {
+            int run = 0;
             for (x = 0; x < t->w; x++) {
                 if (t->mask[y * t->w + x] && is_hair(hair, t->pix[y * t->w + x])) {
-                    if (hy < 0) hy = y;
-                    if (x < hx0) hx0 = x;
-                    if (x > hx1) hx1 = x;
+                    if (++run >= 4) hy = y;
+                } else {
+                    run = 0;
                 }
             }
         }
+        for (y = hy < 0 ? t->h : hy; y < t->h && y <= hy + 2; y++) {
+            int run = 0;
+            for (x = 0; x < t->w; x++) {
+                if (t->mask[y * t->w + x] && is_hair(hair, t->pix[y * t->w + x])) {
+                    run++;
+                    if (run >= 3) {
+                        if (x - run + 1 < hx0) hx0 = x - run + 1;
+                        if (x > hx1) hx1 = x;
+                    }
+                } else {
+                    run = 0;
+                }
+            }
+        }
+        if (hx1 < 0) hy = -1;
         if (hy < 0) { s_hat_dir[f] = 2; continue; }    /* no head found: no hat */
         s_hat_dir[f] = (signed char)((f == 9 || f == 22) ? 0 : (f < 13 ? 1 : -1));
         if (s_hat_dir[f] == 1) {
@@ -417,7 +586,7 @@ static void study_player(pw_ctileset *set, const pw_u8 *pal, int linda)
         s_hat_y[f] = (pw_s16)(hy + 1 - (HAT_H - 1));
 
         if (s_style != PW_FESTIVE_SANTA) continue;
-        /* Santa suit: clothes red, hair white, a beard for Dave */
+        /* Santa suit: clothes red, black boots; Dave gets white hair and a beard */
         n = t->w * t->h;
         pix = (pw_u8 *)pw_arena_alloc((pw_u32)(n * 2));
         if (pix == NULL) continue;
@@ -430,9 +599,11 @@ static void study_player(pw_ctileset *set, const pw_u8 *pal, int linda)
                 if (!pix[n + i]) continue;
                 hsv(pal, c, &h, &s, &v);
                 if (is_hair(hair, c) && y <= hy + 6 && x >= hx0 - 1 && x <= hx1 + 1) {
-                    pix[i] = (pw_u8)colour_index(v > 45 ? 'W' : 'w');
+                    /* Santa's hair goes white; Mrs. Claus keeps her long hair,
+                     * which would otherwise read as a beard */
+                    if (!linda) pix[i] = (pw_u8)colour_index(v > 45 ? 'W' : 'w');
                 } else if (!linda && h >= 10 && h <= 45 && s >= 20 && s <= 75 &&
-                           y >= hy + 5 && y <= hy + 11 && x >= hx0 - 2 && x <= hx1 + 3) {
+                           y >= hy + 5 && y <= hy + 11 && x >= hx0 && x <= hx1 + 1) {
                     pix[i] = (pw_u8)colour_index(v > 70 ? 'W' : 'w');       /* beard */
                 } else if ((f == 8 && x >= t->w - 10) || (f == 21 && x < 10)) {
                     pix[i] = (pw_u8)to_orange(pal, c);                       /* the Fruit Shooter */
@@ -447,6 +618,7 @@ static void study_player(pw_ctileset *set, const pw_u8 *pal, int linda)
         }
         set->tile[f].pix = pix;
         set->tile[f].mask = pix + n;
+        if (!linda) make_fat(&set->tile[f], f, s_hat_dir[f], hy, (hx0 + hx1) / 2);
     }
     s_player_pal_ok = 1;
 }
@@ -504,6 +676,12 @@ void pw_festive_apply(pw_world *w)
     }
     set = w->lv.tile_set;
     if (w->objects.count > 59) {
+        pw_ctile orig[5];
+        orig[0] = w->objects.tile[39];
+        orig[1] = w->objects.tile[56];
+        orig[2] = w->objects.tile[57];
+        orig[3] = w->objects.tile[58];
+        orig[4] = w->objects.tile[59];
         make_tile(&w->objects.tile[35], k_clementine, 16);         /* thrown: clementines */
         make_tile_rot180(&w->objects.tile[36], k_clementine, 16);
         recolour_tile(&w->objects.tile[39], w->palette, 0, 99);     /* Fruit Shooter */
@@ -520,6 +698,15 @@ void pw_festive_apply(pw_world *w)
             make_tile(&w->objects.tile[56], k_seminte, 16);         /* gem -> bag of seminte */
         }
         make_tile(&w->objects.tile[59], k_cozonac, 16);             /* carrot -> cozonac */
+        if (w->back != NULL) {                                      /* the same items in BACK*.SPR */
+            back_patch(w->back, w->palette, 235, &orig[0], NULL, PW_TRUE, PW_FALSE);
+            if (set == 3 || set == 4 || set == 10) {
+                back_patch(w->back, w->palette, 236, &orig[1], &w->objects.tile[56], PW_FALSE, PW_FALSE);
+                back_patch(w->back, w->palette, 238, &orig[3], &w->objects.tile[58], PW_FALSE, set == 10);
+            }
+            back_patch(w->back, w->palette, 237, &orig[2], &w->objects.tile[57], PW_FALSE, PW_FALSE);
+            back_patch(w->back, w->palette, 239, &orig[4], &w->objects.tile[59], PW_FALSE, PW_FALSE);
+        }
     }
     if (w->hud != NULL) {
         recolour_hud(w->hud, w->palette, 246, 158, 28, 24);        /* HUD Fruit Shooter */

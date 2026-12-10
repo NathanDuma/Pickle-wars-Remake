@@ -48,6 +48,7 @@ int  pw_world_list_levels(void);
 /* episode differences (see JOURNAL 2026-12-10 "episodes 2 and 3") */
 int  pw_world_player_set(int episode, int number);
 int  pw_world_mails_per_level(int episode);
+void pw_world_reload_mail(pw_world *w);
 int  pw_world_level_count(void);
 const char *pw_world_level_name(int index);
 
