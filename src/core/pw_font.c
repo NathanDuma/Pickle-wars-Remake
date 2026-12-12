@@ -1,241 +1,277 @@
-/*
- * pw_font.c - see pw_font.h.
- */
+// pw_font.c - the game's text font (see pw_font.h).
+#include <string.h>
 #include "pw_font.h"
 #include "pw_festive.h"
 #include "pw_lang.h"
+#include "pw_types.h"
 
-#include <string.h>
-
-#define FONT_CHARS  96
-#define FONT_BITS   194
-
-/* ---- Romanian letters ---------------------------------------------------- */
-
-#define MARK_BREVE 1
-#define MARK_CIRC  2
-#define MARK_COMMA 3
-
-static const char k_extra_base[PW_FONT_EXTRA] = { 'a', 'a', 'i', 's', 't', 'A', 'A', 'I', 'S', 'T' };
-static const char k_extra_mark[PW_FONT_EXTRA] = {
-    MARK_BREVE, MARK_CIRC, MARK_CIRC, MARK_COMMA, MARK_COMMA,
-    MARK_BREVE, MARK_CIRC, MARK_CIRC, MARK_COMMA, MARK_COMMA
+enum {
+    FIRST_CHAR = 0x20,
+    LAST_CHAR  = 0x7F,
+    CHAR_COUNT = 96,
+    BITS_START = 194,              // where the bitmaps begin in the file
+    HIDE_NEXT  = 0x7F,             // this byte hides the byte after it
+    FIRST_EXTRA = 0x80,            // the added Romanian letters
 };
 
-static int get_bit(const pw_u8 *g, int bpr, int r, int b)
+// ---- adding the Romanian letters ----------------------------------------
+
+typedef enum { MARK_BREVE, MARK_CIRCUMFLEX, MARK_COMMA } mark;
+
+static const struct {
+    char base;
+    mark mark;
+} k_extra[PW_FONT_EXTRA] = {
+    { 'a', MARK_BREVE }, { 'a', MARK_CIRCUMFLEX }, { 'i', MARK_CIRCUMFLEX },
+    { 's', MARK_COMMA }, { 't', MARK_COMMA },
+    { 'A', MARK_BREVE }, { 'A', MARK_CIRCUMFLEX }, { 'I', MARK_CIRCUMFLEX },
+    { 'S', MARK_COMMA }, { 'T', MARK_COMMA },
+};
+
+static bool get_bit(const uint8_t *bitmap, int row_bytes, int row, int col)
 {
-    return (g[r * bpr + b / 8] & (0x80 >> (b % 8))) != 0;
+    return (bitmap[row * row_bytes + col / 8] & (0x80 >> (col % 8))) != 0;
 }
 
-static void put_bit(pw_u8 *g, int bpr, int r, int b)
+static void set_bit(uint8_t *bitmap, int row_bytes, int row, int col)
 {
-    if (b >= 0 && b < bpr * 8) g[r * bpr + b / 8] |= (pw_u8)(0x80 >> (b % 8));
-}
-
-static void make_extra(pw_font *f)
-{
-    int e, g, w, h, bpr, r, b, top, minb, maxb, cx, out;
-    pw_u8 *dst;
-    const pw_u8 *src;
-    int skip;
-
-    for (e = 0; e < PW_FONT_EXTRA; e++) {
-        g = k_extra_base[e] - 0x20;
-        w = f->width[g];
-        h = f->rows[g];
-        bpr = w / 8 + 1;
-        if (h * bpr > f->stride) h = f->stride / bpr;
-        src = f->bits + g * f->stride;
-        dst = f->xbits + e * PW_FONT_EXTRA_STRIDE;
-        memset(dst, 0, PW_FONT_EXTRA_STRIDE);
-        f->xwidth[e] = (pw_u8)w;
-        f->xbase_rows[e] = (pw_u8)h;
-        f->xdrop[e] = 0;
-        /* ink columns, for centring the mark */
-        minb = w; maxb = -1;
-        for (r = 0; r < h; r++) {
-            for (b = 0; b < w; b++) {
-                if (get_bit(src, bpr, r, b)) {
-                    if (b < minb) minb = b;
-                    if (b > maxb) maxb = b;
-                }
-            }
-        }
-        if (maxb < 0) { minb = 0; maxb = w - 1; }
-        cx = (minb + maxb) / 2;
-        /* 'i' / 'I' with a circumflex: drop the dot (rows above the first gap) */
-        skip = 0;
-        if (k_extra_base[e] == 'i') {
-            pw_bool ink = PW_FALSE;
-            for (r = 0; r < h; r++) {
-                pw_bool any = PW_FALSE;
-                for (b = 0; b < w; b++) if (get_bit(src, bpr, r, b)) any = PW_TRUE;
-                if (any) ink = PW_TRUE;
-                else if (ink) { skip = r + 1; break; }
-            }
-        }
-        if (k_extra_mark[e] == MARK_COMMA) {
-            if ((h + 2) * bpr > PW_FONT_EXTRA_STRIDE) { f->xrows[e] = 0; continue; }
-            for (r = 0; r < h; r++) memcpy(dst + r * bpr, src + r * bpr, (size_t)bpr);
-            put_bit(dst, bpr, h, cx);                   /* comma below */
-            put_bit(dst, bpr, h + 1, cx - 1);
-            f->xrows[e] = (pw_u8)(h + 2);
-            f->xdrop[e] = 2;
-            continue;
-        }
-        top = 3;                                        /* mark, mark, gap */
-        out = h - skip + top;
-        if (out * bpr > PW_FONT_EXTRA_STRIDE) { f->xrows[e] = 0; continue; }
-        for (r = skip; r < h; r++) memcpy(dst + (r - skip + top) * bpr, src + r * bpr, (size_t)bpr);
-        if (k_extra_mark[e] == MARK_BREVE) {
-            put_bit(dst, bpr, 0, cx - 1);
-            put_bit(dst, bpr, 0, cx + 2);
-            put_bit(dst, bpr, 1, cx);
-            put_bit(dst, bpr, 1, cx + 1);
-        } else {
-            put_bit(dst, bpr, 0, cx);
-            put_bit(dst, bpr, 1, cx - 1);
-            put_bit(dst, bpr, 1, cx + 1);
-        }
-        f->xrows[e] = (pw_u8)out;
+    if (col >= 0 && col < row_bytes * 8) {
+        bitmap[row * row_bytes + col / 8] |= (uint8_t)(0x80 >> (col % 8));
     }
 }
 
-/* advance width / line height of byte c, or -1 if it draws nothing */
+// Rows of an original character's bitmap (never more than its 16 bytes hold).
+static int glyph_rows(const pw_font *f, int index, int row_bytes)
+{
+    int rows = f->rows[index];
+    return rows * row_bytes > f->stride ? f->stride / row_bytes : rows;
+}
+
+static bool row_has_ink(const uint8_t *bitmap, int row_bytes, int row, int width)
+{
+    for (int col = 0; col < width; col++) {
+        if (get_bit(bitmap, row_bytes, row, col)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Middle of the letter's ink, so the mark sits over (or under) it.
+static int ink_centre(const uint8_t *bitmap, int row_bytes, int rows, int width)
+{
+    int left = width, right = -1;
+    for (int row = 0; row < rows; row++) {
+        for (int col = 0; col < width; col++) {
+            if (get_bit(bitmap, row_bytes, row, col)) {
+                left = col < left ? col : left;
+                right = col > right ? col : right;
+            }
+        }
+    }
+    if (right < 0) {
+        left = 0;
+        right = width - 1;
+    }
+    return (left + right) / 2;
+}
+
+static void make_letter(const pw_font *f, int e, pw_font_letter *out)
+{
+    int index = k_extra[e].base - FIRST_CHAR;
+    int width = f->width[index];
+    int row_bytes = width / 8 + 1;
+    int rows = glyph_rows(f, index, row_bytes);
+    const uint8_t *src = f->bits + index * f->stride;
+    int centre = ink_centre(src, row_bytes, rows, width);
+
+    memset(out, 0, sizeof(*out));
+    out->width = width;
+    out->line_rows = rows;
+
+    if (k_extra[e].mark == MARK_COMMA) {
+        // the letter, then two rows below the baseline for the comma
+        if ((rows + 2) * row_bytes > PW_FONT_EXTRA_BYTES) {
+            return;
+        }
+        memcpy(out->bits, src, (size_t)(rows * row_bytes));
+        set_bit(out->bits, row_bytes, rows, centre);
+        set_bit(out->bits, row_bytes, rows + 1, centre - 1);
+        out->rows = rows + 2;
+        out->drop = 2;
+        return;
+    }
+
+    // For 'i' and 'I', leave out the dot: the rows down to the first empty
+    // row after some ink.
+    int skip = 0;
+    if (k_extra[e].base == 'i') {
+        bool seen_ink = false;
+        for (int row = 0; row < rows; row++) {
+            if (row_has_ink(src, row_bytes, row, width)) {
+                seen_ink = true;
+            } else if (seen_ink) {
+                skip = row + 1;
+                break;
+            }
+        }
+    }
+
+    // two rows of mark, an empty row, then the letter
+    const int mark_rows = 3;
+    int total = rows - skip + mark_rows;
+    if (total * row_bytes > PW_FONT_EXTRA_BYTES) {
+        return;
+    }
+    memcpy(out->bits + mark_rows * row_bytes, src + skip * row_bytes,
+           (size_t)((rows - skip) * row_bytes));
+    if (k_extra[e].mark == MARK_BREVE) {
+        set_bit(out->bits, row_bytes, 0, centre - 1);
+        set_bit(out->bits, row_bytes, 0, centre + 2);
+        set_bit(out->bits, row_bytes, 1, centre);
+        set_bit(out->bits, row_bytes, 1, centre + 1);
+    } else {
+        set_bit(out->bits, row_bytes, 0, centre);
+        set_bit(out->bits, row_bytes, 1, centre - 1);
+        set_bit(out->bits, row_bytes, 1, centre + 1);
+    }
+    out->rows = total;
+}
+
+bool pw_font_parse(pw_font *f, const uint8_t *data, int len)
+{
+    f->ok = false;
+    if (data == NULL || len < BITS_START + CHAR_COUNT) {
+        return false;
+    }
+    f->width = data + 2;
+    f->rows = data + 2 + CHAR_COUNT;
+    f->bits = data + BITS_START;
+    f->stride = (len - BITS_START) / CHAR_COUNT;
+    f->ok = f->stride > 0;
+    if (f->ok) {
+        for (int e = 0; e < PW_FONT_EXTRA; e++) {
+            make_letter(f, e, &f->extra[e]);
+        }
+    }
+    return f->ok;
+}
+
+// ---- measuring and drawing ------------------------------------------------
+
+static bool is_extra(unsigned c)
+{
+    return c >= FIRST_EXTRA && c < FIRST_EXTRA + PW_FONT_EXTRA;
+}
+
+// How far the pen moves for byte c, or -1 if the font does not have it.
 static int char_width(const pw_font *f, unsigned c)
 {
-    if (c >= 0x20 && c <= 0x7F) return f->width[c - 0x20];
-    if (c >= 0x80 && c < 0x80 + PW_FONT_EXTRA) return f->xwidth[c - 0x80];
+    if (c >= FIRST_CHAR && c <= LAST_CHAR) return f->width[c - FIRST_CHAR];
+    if (is_extra(c)) return f->extra[c - FIRST_EXTRA].width;
     return -1;
 }
 
 static int char_height(const pw_font *f, unsigned c)
 {
-    if (c >= 0x20 && c <= 0x7F) return f->rows[c - 0x20];
-    if (c >= 0x80 && c < 0x80 + PW_FONT_EXTRA) return f->xbase_rows[c - 0x80];
+    if (c >= FIRST_CHAR && c <= LAST_CHAR) return f->rows[c - FIRST_CHAR];
+    if (is_extra(c)) return f->extra[c - FIRST_EXTRA].line_rows;
     return 0;
 }
 
-pw_bool pw_font_parse(pw_font *f, const pw_u8 *data, pw_u32 len)
+// The next byte of s to measure or draw, skipping hidden bytes; 0 at the end.
+static unsigned next_char(const char **s)
 {
-    f->ok = PW_FALSE;
-    if (data == NULL || len < FONT_BITS + FONT_CHARS) {
-        return PW_FALSE;
+    for (;;) {
+        unsigned c = (unsigned char)**s;
+        if (c == '\0') {
+            return 0;
+        }
+        (*s)++;
+        if (c != HIDE_NEXT) {
+            return c;
+        }
+        if (**s == '\0') {
+            return 0;
+        }
+        (*s)++;                     // hidden
     }
-    f->width = data + 2;
-    f->rows = data + 2 + FONT_CHARS;
-    f->bits = data + FONT_BITS;
-    f->stride = (int)((len - FONT_BITS) / FONT_CHARS);
-    f->ok = (f->stride > 0);
-    if (f->ok) make_extra(f);
-    return f->ok;
 }
 
 int pw_font_width(const pw_font *f, const char *s)
 {
-    int w;
-    unsigned c;
-
-    s = pw_festive_text(pw_tr(s));
-    w = 0;
     if (!f->ok) {
         return 0;
     }
-    for (; *s != '\0'; s++) {
-        c = (unsigned char)*s;
-        if (c == 0x7F) {
-            if (s[1] == '\0') break;
-            s++;
-            continue;
+    s = pw_festive_text(pw_tr(s));
+    int width = 0;
+    for (unsigned c; (c = next_char(&s)) != 0;) {
+        if (char_width(f, c) > 0) {
+            width += char_width(f, c);
         }
-        if (char_width(f, c) > 0) w += char_width(f, c);
     }
-    return w;
+    return width;
 }
 
 int pw_font_height(const pw_font *f, const char *s)
 {
-    int h;
-    unsigned c;
-
-    h = 0;
     if (!f->ok) {
         return 0;
     }
     s = pw_festive_text(pw_tr(s));
-    for (; *s != '\0'; s++) {
-        c = (unsigned char)*s;
-        if (c == 0x7F) {
-            if (s[1] == '\0') break;
-            s++;
-            continue;
+    int height = 0;
+    for (unsigned c; (c = next_char(&s)) != 0;) {
+        if (char_height(f, c) > height) {
+            height = char_height(f, c);
         }
-        if (char_height(f, c) > h) h = char_height(f, c);
     }
-    return h;
+    return height;
 }
 
-static void draw_glyph(pw_u8 *fb, const pw_rect *clip, const pw_font *f, unsigned c,
-                       int x, int y, pw_u8 colour)
+static void draw_char(uint8_t *fb, const pw_rect *clip, const pw_font *f, unsigned c,
+                      int x, int y, uint8_t colour)
 {
-    int w;
-    int h;
-    int drop = 0;
-    int bpr;
-    int r;
-    int b;
-    int px;
-    int py;
-    const pw_u8 *src;
+    int width, rows, drop = 0;
+    const uint8_t *bitmap;
 
-    if (c >= 0x80) {
-        w = f->xwidth[c - 0x80];
-        h = f->xrows[c - 0x80];
-        drop = f->xdrop[c - 0x80];
-        bpr = w / 8 + 1;
-        src = f->xbits + (c - 0x80) * PW_FONT_EXTRA_STRIDE;
+    if (is_extra(c)) {
+        const pw_font_letter *l = &f->extra[c - FIRST_EXTRA];
+        width = l->width;
+        rows = l->rows;
+        drop = l->drop;
+        bitmap = l->bits;
     } else {
-        w = f->width[c - 0x20];
-        h = f->rows[c - 0x20];
-        bpr = w / 8 + 1;
-        if (h * bpr > f->stride) {
-            h = f->stride / bpr;
-        }
-        src = f->bits + (c - 0x20) * f->stride;
+        width = f->width[c - FIRST_CHAR];
+        rows = glyph_rows(f, c - FIRST_CHAR, width / 8 + 1);
+        bitmap = f->bits + (c - FIRST_CHAR) * f->stride;
     }
-    for (r = 0; r < h; r++) {
-        py = y - h + 1 + r + drop;
-        if (py < clip->y || py >= clip->y + clip->h) continue;
-        for (b = 0; b < w; b++) {
-            px = x + b;
-            if (px < clip->x || px >= clip->x + clip->w) continue;
-            if (src[r * bpr + b / 8] & (0x80 >> (b % 8))) {
+    int row_bytes = width / 8 + 1;
+    for (int row = 0; row < rows; row++) {
+        int py = y - rows + 1 + row + drop;
+        if (py < clip->y || py >= clip->y + clip->h) {
+            continue;
+        }
+        for (int col = 0; col < width; col++) {
+            int px = x + col;
+            if (px >= clip->x && px < clip->x + clip->w && get_bit(bitmap, row_bytes, row, col)) {
                 fb[py * PW_SCREEN_W + px] = colour;
             }
         }
     }
 }
 
-int pw_font_draw(pw_u8 *fb, const pw_rect *clip, const pw_font *f, const char *s,
-                 int x, int y, pw_u8 colour)
+int pw_font_draw(uint8_t *fb, const pw_rect *clip, const pw_font *f, const char *s,
+                 int x, int y, uint8_t colour)
 {
-    unsigned c;
-
     if (!f->ok) {
         return x;
     }
     s = pw_festive_text(pw_tr(s));
-    for (; *s != '\0'; s++) {
-        c = (unsigned char)*s;
-        if (c == 0x7F) {
-            if (s[1] == '\0') break;
-            s++;
-            continue;
-        }
+    for (unsigned c; (c = next_char(&s)) != 0;) {
         if (char_width(f, c) < 0) {
             continue;
         }
-        draw_glyph(fb, clip, f, c, x, y, colour);
+        draw_char(fb, clip, f, c, x, y, colour);
         x += char_width(f, c);
     }
     return x;

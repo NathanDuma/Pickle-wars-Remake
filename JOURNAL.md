@@ -846,3 +846,48 @@ Ported as `pw_items.key_panel` + `draw_hud`. Headless test key `g` gives one key
 - **Santa suit off:** every game now uses the Santa hat over the original clothes. The suit code (`PW_FESTIVE_SANTA`, `make_fat`) is still there but never chosen.
 - **App icon:** `build_pak.py` makes the icon from the game: sprites 8-11 of PW1.12 (the walking pickle, a 2x2 block of 16x16 tiles) in palette PW1.P0. It writes `data/pickle.ico` (PNG sizes 16-256, for the .exe through a generated `pickle.rc` in CMakeLists.txt) and the pak asset `ICON` (32x32 RGBA, `SDL_SetWindowIcon` in platform_sdl2.c).
 - **Packaging:** `build.ps1 -Package` / `package.bat` make `dist\PickleWars.zip` (exe renamed "Pickle Wars.exe", SDL2.dll plus any MSYS2 DLL found with objdump, data\pw.pak). `dist/` is gitignored.
+
+## Modernization, phase 0: the safety net (MODERNIZATION.md)
+
+- `pickle_headless --hash` prints, per frame, an FNV-1a checksum of the screen and palette ("H frame checksum"), and a checksum of each window caption ("C ..."), instead of writing images. With `--trace` it also prints the game state.
+- `tools/check.py` plays 99 tests (6 demos, all 42 levels, all 27 cinematics, every main-menu and Game-options item, Romanian, both cheats, dying, keys and doors, the festive version, the PW3 finale), about 60,000 frames in under 10 seconds, and compares them with `tests/baseline/`. The first run records the baseline. `check.bat` builds first, then checks.
+- The baseline holds only checksums and numbers, but depends on the local `data/pw.pak`, so it is gitignored and each computer records its own.
+- Tried on purpose: changing the 100-point pickup to 99 fails 31 tests; 300 to 301 fails 14. Known gap: no test collects a 1000-point pickup.
+
+## Modernization, phase 1: C11
+
+- The core is built as C11 (`C_STANDARD 11` in CMakeLists.txt) with `-Wall -Wextra -pedantic -Wshadow -Wstrict-prototypes`.
+- `pw_types.h` now gives `u8 s8 u16 s16 u32 s32` (from `<stdint.h>`, or `<ultra64.h>` on the N64) and uses `<stdbool.h>`. Every `pw_u8`... `pw_bool`, `PW_TRUE`, `PW_FALSE` in src/ was renamed (1,244 places); nothing else changed. Before renaming, checked that no code compared a bool with `== PW_TRUE` or stored a non-0/1 value in one, since `bool` turns any non-zero value into 1.
+- `tools/check.py` passes (99 tests), also with an AddressSanitizer + UBSan build through the new `PW_HEADLESS` variable.
+
+## Modernization, phase 2 (part 1)
+
+- No short type names (`u8`, `s16`): the user prefers standard types. Cleaned modules use `int` and `bool`, and `<stdint.h>` types only for data whose size matters. `pw_types.h` keeps the short names until every module is done.
+- Cleaned: `pw_bytes` (string helpers renamed `pw_str_copy`, `pw_str_append`, `pw_str_append_int`, `pw_str_equal`; readers are `static inline`), `pw_arena` (`alignas(16)`, `size_t`), `pw_spr`, `pw_keys` (enum), `pw_level` (named structs for monsters, drips, platforms, trucks, warps; `width`/`height`), `pw_gfx`, `pw_font` (`pw_font_letter` for the Romanian letters; one `next_char` for the 0x7F escape), `pw_audio`, `pw_music`, `pw_lang`, `pw_festive` (sections; the Santa suit split into `dress_santa` and `make_belly`), new `pw_tiles.h`.
+- `check.py` format 2: each frame also records "A", a checksum of the 1470 sound samples (22050 Hz) and the MIDI messages made in it. An older baseline is compared without them and, if everything else matches, re-recorded with them.
+- One bug avoided while rewriting `read_rle`: skipping the unread rest of a run must only happen when fewer bytes were read than the length says (an odd length would otherwise step back a byte).
+- The Santa suit is off, so no test reaches it: checked by forcing it on in the old and new `pw_festive.c` (identical output over 1,080 lines; 506 frames differ from the hat version, so the suit code ran).
+- `re/NOTES.md` holds the original's addresses removed from the cleaned code.
+
+## Modernization, phase 2 (part 2): done
+
+- Cleaned: `pw_platforms` (states as an enum, platform pictures as tables, `pw_platforms_start_all` test hook), `pw_items` (grid values named; carrot and shooter recognised by `TILE_`/`SHEET_` names), `pw_player` (split into jump/fall/walk/idle functions; `exit_x/exit_y`), `pw_monsters` (types and states as enums; split into fire, drips, timer, hits, chase, drift, touch), `pw_world` (one cell loop for both drawing passes), `pw_ui` (hex coordinates in decimal), `pw_cine` (opcodes as an enum), and the type names in `pw_play`, `pw_viewer` and the platform files. `pw_types.h` no longer has short type names.
+- Every platform in the game starts still (97 of 97), so a platform's `active` flag is safely a bool, and the window aliens' list entries never need renumbering when a button entry is removed.
+- `check.py`: tests added since the baseline are recorded on their first run instead of failing. New tests: `platforms_NN`, `combat_NN`, `viewer_levels`, `viewer_screens` (185 in all). Each new set was recorded here with the old code of the module, before checking the new code.
+- Windows: `check.bat` passes after every batch, and the windowed game builds.
+
+## Modernization, phase 3: `pw_play.c` split
+
+- Stage 1: the 91 file-level variables of `pw_play.c` became one struct, `pw_game game`, defined with designated initialisers for the few that don't start at 0. Nothing else changed; all tests pass.
+- Stage 2: a script moved each function to a topic file (`pw_play_level`, `_modal`, `_menu`, `_save`, `_cheat`, `_cine`, `_draw`, `_debug`), made the 43 functions used across files non-static with a `game_` name, and wrote their prototypes into `pw_play_internal.h`. It compiled cleanly with gcc and clang the first time, and every test matched.
+- The comments were turned into `//` and the original addresses (93 comments) moved to a table in `re/NOTES.md`. Hex numbers that were not bit flags became decimal; the demo input bits got names (`DEMO_JUMP` ...); saves use new `pw_write_u16_le`/`pw_write_u32_le` helpers.
+- New: `pickle.exe --debug`, where F9 jumps to the level before and F10 to the next one, across all three episodes (they open help otherwise). Not during cutscenes or the demo. In the headless runner they are `[` and `]`.
+- Saving and high scores had no test: breaking the save file format on purpose changed nothing. `check.py` can now run one test as several runs of the game in the same folder; `save_restore` saves, restores, quits with a high score, then in a new run restores and adds a second score. It was recorded with the old single-file `pw_play.c` and matches the new code; it catches a wrong ammo offset and a wrong high-score value. It does not catch a wrong best level or mail index in a save.
+- 187 tests pass here, under AddressSanitizer + UBSan, and on Windows.
+
+## Modernization, phase 4: ready for the N64
+
+- `pw_arena` keeps its peak; `pickle_headless --mem` prints it. Over all 187 tests the peak is 394,912 bytes (386 KB), so the arena is now 512 KB instead of 2 MB. Every test still passes.
+- The core's fixed memory is 1.57 MB in all; the N64's 4 MB is enough without the Expansion Pak.
+- No pointer casts, unions or wide `memcpy` on game data; only `pw_audio.c` uses floating point (sound timing). The headless sound checksum is now computed from little-endian bytes, so it is the same on a big-endian machine.
+- Not done here: a big-endian test run (no MIPS compiler or QEMU in this workspace, and installing is blocked).

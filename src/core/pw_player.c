@@ -1,346 +1,331 @@
-/*
- * pw_player.c - player movement, a line-by-line port of PW1.EXE.
- *
- * Collision grid values (level grid, 8-px cells): 0 empty, 1 ladder,
- * 2 solid wall, 3 and 4 ramps, >=5 not standable. The player is 3 cells
- * wide (cell_x .. cell_x+2) and 5 cells tall (cell_y-5 .. cell_y-1);
- * cell_y is the row the feet stand on.
- *
- * Image offsets in the comments refer to the unpacked PW1.EXE.
- */
+// pw_player.c - the player (see pw_player.h).
 #include <string.h>
 #include "pw_player.h"
 
-/* Walk cycle tables DS:0438 (left) and DS:044A (right): both 2..7 */
-static const pw_s16 k_walk[6] = { 2, 3, 4, 5, 6, 7 };
+// The walking cycle: frames 2..7, the same both ways.
+static const int k_walk[6] = { 2, 3, 4, 5, 6, 7 };
 
-#define FRAME_STAND        0
-#define FRAME_THROW        8
-#define FRAME_CLIMB        9
-#define FRAME_LAND        10   /* DS:045C */
-#define FRAME_JUMP_UP     11
-#define FRAME_FALL        12   /* DS:0460 */
+enum {
+    JUMP_RISE_FRAMES = 10,
+    JUMP_CTR_MAX     = 16,
+    IDLE_TURN_FRAMES = 26,         // standing still this long turns the player round
+    LOOK_STEP = 8,
+    LOOK_MAX  = 0x20,
+    BODY_ROWS = 5,
+};
 
-/* Grid lookup. Columns are stored column-major: grid[col * 2*maxy + row].
- * The original reads outside the map without checks; we return "wall" left
- * and right of the map and "empty" above and below it. */
-static int G(const pw_level *lv, int col, int row)
+// The collision grid at (col, row). The original reads outside the map
+// without checking; this treats left and right of the map as wall and above
+// and below it as empty.
+static int grid(const pw_level *lv, int col, int row)
 {
-    int w;
-    int h;
-    w = 2 * lv->maxx;
-    h = 2 * lv->maxy;
+    int w = 2 * lv->width;
+    int h = 2 * lv->height;
     if (col < 0 || col >= w) {
-        return 2;
+        return GRID_WALL;
     }
     if (row < 0 || row >= h) {
-        return 0;
+        return GRID_EMPTY;
     }
     return lv->grid[col * h + row];
 }
 
-static void sfx(pw_player_events *ev, int id)
+static bool standable(int v)
+{
+    return v != GRID_EMPTY && v < GRID_FIRST_AIR;
+}
+
+static void play(pw_player_events *ev, int sfx)
 {
     if (ev->num_sfx < 4) {
-        ev->sfx[ev->num_sfx++] = id;
+        ev->sfx[ev->num_sfx++] = sfx;
     }
+}
+
+static void move(pw_player *p, int dx, int dy)
+{
+    p->cell_x += dx;
+    p->cell_y += dy;
+    p->scr_x += 8 * dx;
+    p->scr_y += 8 * dy;
 }
 
 void pw_player_spawn(pw_player *p, const pw_level *lv)
 {
-    int max;
-
     memset(p, 0, sizeof(*p));
-    /* load_level(): camera = start - (18,10), clamped to the map (image 0x2BBE..0x2C35) */
-    p->cam_x = (pw_s16)(lv->start_x - 18);
-    max = 2 * lv->maxx - 38;
-    if (p->cam_x > max) p->cam_x = (pw_s16)max;
+    // The camera: the start minus (18, 10), kept inside the map.
+    int max = 2 * lv->width - 38;
+    p->cam_x = lv->start_x - 18;
+    if (p->cam_x > max) p->cam_x = max;
     if (p->cam_x < 0) p->cam_x = 0;
-    p->cam_y = (pw_s16)(lv->start_y - 10);
-    max = 2 * lv->maxy - 18;
-    if (p->cam_y > max) p->cam_y = (pw_s16)max;
+    max = 2 * lv->height - 18;
+    p->cam_y = lv->start_y - 10;
+    if (p->cam_y > max) p->cam_y = max;
     if (p->cam_y < 0) p->cam_y = 0;
 
-    /* screen position (image 0x2C38..0x2C5E) */
-    p->scr_x = (pw_s16)((lv->start_x - p->cam_x) * 8 + 12);
-    p->scr_y = (pw_s16)((lv->start_y - p->cam_y) * 8 + 20 + 8);
-
-    /* cell position from screen position (f_03693, image 0x375A..0x377B) */
-    p->cell_x = (pw_s16)((p->scr_x - 12) / 8 + p->cam_x - 1);
-    p->cell_y = (pw_s16)((p->scr_y - 19) / 8 + p->cam_y);
+    // The original places the player on the screen, then works the cell out from
+    // that, which ends one column left of the start.
+    p->scr_x = (lv->start_x - p->cam_x) * 8 + 12;
+    p->scr_y = (lv->start_y - p->cam_y) * 8 + 20 + 8;
+    p->cell_x = (p->scr_x - 12) / 8 + p->cam_x - 1;
+    p->cell_y = (p->scr_y - 19) / 8 + p->cam_y;
 
     p->prev_scr_x = p->scr_x;
     p->prev_scr_y = p->scr_y;
     p->frame = FRAME_STAND;
-    p->jump_ctr = 10;
-    /* main loop prologue (image 0xBC29..0xBC5D) */
+    p->jump_ctr = JUMP_RISE_FRAMES;
     p->right_step = -1;
     p->left_step = -1;
     p->idle_ctr = 3;
     p->climb_phase = 0;
-    p->facing_left = 1;                 /* level start (f_03693): DS:84B2 = 1, facing left */
+    p->facing_left = true;
+}
+
+static void climb_step(pw_player *p)
+{
+    if (++p->climb_phase >= 2) {
+        p->facing_left = !p->facing_left;
+        p->climb_phase = 0;
+    }
+    p->frame = FRAME_CLIMB;
+}
+
+// Jump key held (or a jump still going): climb up, start a jump, or carry on.
+// col is the column the player stands on.
+static void jump_or_climb(pw_player *p, const pw_level *lv, int ground, int col, pw_player_events *ev)
+{
+    p->look = 0;
+    if (p->jump_buf) {
+        p->jump_buf--;
+    }
+    p->idle_ctr = 0;
+    bool on_ladder = (ground == GRID_LADDER && grid(lv, col, p->cell_y - 2) == GRID_LADDER) ||
+                     (grid(lv, col, p->cell_y - 1) == GRID_LADDER && grid(lv, col, p->cell_y - 3) == GRID_LADDER);
+    if (on_ladder) {
+        climb_step(p);
+        p->jump_ctr = 0;
+    } else if (ground != 0) {
+        if (!p->busy_anim) p->frame = FRAME_LAND;
+        p->jump_ctr = 0;
+    } else {
+        if (!p->busy_anim) p->frame = p->jump_ctr < JUMP_RISE_FRAMES ? FRAME_JUMP_UP : FRAME_FALL;
+    }
+
+    if (p->jump_ctr >= JUMP_RISE_FRAMES) {
+        // the jump is used up: fall
+        p->idle_ctr = 0;
+        move(p, 0, 1);
+        p->look = -0x10;
+        if (!p->busy_anim) p->frame = FRAME_FALL;
+        return;
+    }
+    if (p->jump_ctr == 0) {
+        if (p->frame == FRAME_CLIMB) {
+            if (p->climb_phase) {
+                move(p, 0, 1);           // climbing goes up only every other frame
+            }
+        } else {
+            play(ev, PW_SFX_JUMP);
+        }
+    }
+    move(p, 0, -1);
+    for (int x = p->cell_x; x < p->cell_x + 3; x++) {
+        if (grid(lv, x, p->cell_y - BODY_ROWS) == GRID_WALL) {
+            move(p, 0, 1);               // the head hit a wall
+            if (p->jump_ctr < JUMP_RISE_FRAMES) p->jump_ctr = JUMP_CTR_MAX;
+            play(ev, PW_SFX_BUMP_HEAD);
+            break;
+        }
+    }
+}
+
+// No jump key: fall if there is nothing underfoot, or climb down a ladder.
+static void fall_or_climb_down(pw_player *p, const pw_level *lv, int ground, int col, bool down)
+{
+    p->jump_ctr = JUMP_RISE_FRAMES;
+    if (!(ground == 0 || (down && ground == GRID_LADDER))) {
+        return;
+    }
+    p->look = 0x10;
+    if ((ground == GRID_LADDER || grid(lv, col, p->cell_y + 1) == GRID_LADDER) &&
+        (grid(lv, col, p->cell_y - 1) == GRID_LADDER || grid(lv, col, p->cell_y - 2) == GRID_LADDER)) {
+        climb_step(p);
+    } else if (!p->busy_anim) {
+        p->frame = FRAME_FALL;
+    }
+    // don't fall into a wall
+    if (grid(lv, p->cell_x, p->cell_y - 1) == GRID_WALL) {
+        move(p, 1, 0);
+    }
+    if (grid(lv, p->cell_x + 3, p->cell_y - 1) == GRID_WALL) {
+        move(p, -1, 0);
+    }
+    if (!(p->frame == FRAME_LAND && p->climb_phase != 0)) {
+        move(p, 0, 1);
+    }
+}
+
+static void idle(pw_player *p)
+{
+    p->idle_ctr++;
+    if (p->idle_ctr > IDLE_TURN_FRAMES && p->frame != FRAME_THROW) {
+        p->idle_face = !p->idle_face;
+        p->idle_ctr = 0;
+        if (p->frame != FRAME_CLIMB) {
+            p->frame = FRAME_STAND;
+        }
+    } else if (p->frame > 1 && p->frame < FRAME_THROW) {
+        p->frame = FRAME_STAND;
+    } else if (p->frame == FRAME_FALL) {
+        p->frame = FRAME_LAND;
+    } else if (p->frame == FRAME_LAND && p->idle_ctr >= 4) {
+        p->frame = FRAME_STAND;
+    }
+}
+
+// Is there a wall in column col, anywhere the body is?
+static bool wall_beside(const pw_player *p, const pw_level *lv, int col)
+{
+    for (int r = p->cell_y - BODY_ROWS; r < p->cell_y; r++) {
+        if (grid(lv, col, r) == GRID_WALL) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void walk_left(pw_player *p, const pw_level *lv)
+{
+    p->idle_ctr = 0;
+    move(p, -1, 0);
+    p->facing_left = true;
+    p->right_step = -1;
+    if (++p->left_step > 5) p->left_step = 0;
+    if (grid(lv, p->cell_x + 3, p->cell_y + 1) == GRID_RAMP_RIGHT) {     // down a slope
+        move(p, 0, 1);
+        p->frame = k_walk[p->left_step];
+    }
+    if (wall_beside(p, lv, p->cell_x)) {
+        move(p, 1, 0);                                                 // step back
+    } else if (grid(lv, p->cell_x + 1, p->cell_y - 1) == GRID_RAMP_LEFT) { // up a slope
+        move(p, 0, -1);
+        p->frame = k_walk[p->left_step];
+    }
+    if (p->prev_scr_y == p->scr_y) {
+        p->frame = k_walk[p->left_step];
+    }
+}
+
+static void walk_right(pw_player *p, const pw_level *lv)
+{
+    move(p, 1, 0);
+    p->idle_ctr = 0;
+    p->facing_left = false;
+    p->left_step = -1;
+    if (++p->right_step > 5) p->right_step = 0;
+    if (grid(lv, p->cell_x + 2, p->cell_y - 1) == GRID_RAMP_RIGHT) {     // up a slope
+        move(p, 0, -1);
+        p->frame = k_walk[p->right_step];
+    } else if (grid(lv, p->cell_x, p->cell_y + 1) == GRID_RAMP_LEFT) {   // down a slope
+        move(p, 0, 1);
+        p->frame = k_walk[p->right_step];
+    }
+    if (wall_beside(p, lv, p->cell_x + 3)) {
+        move(p, -1, 0);                                                // step back
+    }
+    if (p->prev_scr_y == p->scr_y) {
+        p->frame = k_walk[p->right_step];
+    }
+}
+
+// On a horizontal platform: get pushed out of walls on either side.
+static void squeeze_out(pw_player *p, const pw_level *lv)
+{
+    int right = p->cell_x + 3;           // worked out once, as in the original
+    for (int r = p->cell_y - BODY_ROWS; r < p->cell_y; r++) {
+        if (grid(lv, p->cell_x, r) == GRID_WALL) {
+            move(p, 1, 0);
+        }
+        if (grid(lv, right, r) == GRID_WALL) {
+            move(p, -1, 0);
+        }
+    }
 }
 
 void pw_player_update(pw_player *p, const pw_level *lv, const pw_player_input *in,
                       pw_player_events *ev)
 {
-    int ground;
-    int si;
-    int v;
-    int r;
-    int di;
-
     memset(ev, 0, sizeof(*ev));
-
-    /* 0xBE05: remember last screen position */
     p->prev_scr_x = p->scr_x;
     p->prev_scr_y = p->scr_y;
 
-    /* 0xBE11: what are we standing on? columns x+1, then x+2, at the foot row */
-    ground = 0;
-    si = p->cell_x + 1;
-    v = G(lv, si, p->cell_y);
-    if (v != 0 && v < 5) {
-        ground = v;
+    // What is underfoot: column x+1, or else x+2.
+    int col = p->cell_x + 1;
+    int ground = 0;
+    if (standable(grid(lv, col, p->cell_y))) {
+        ground = grid(lv, col, p->cell_y);
     } else {
-        si++;
-        v = G(lv, si, p->cell_y);
-        if (v != 0 && v < 5) {
-            ground = v;
+        col++;
+        if (standable(grid(lv, col, p->cell_y))) {
+            ground = grid(lv, col, p->cell_y);
         }
     }
 
-    /* 0xBEB2: PgUp / PgDn shift the camera's look offset */
     if (in->look_up) {
-        p->look = (pw_s8)(p->look + 8);
-        if (p->look > 0x20) p->look = 0x20;
+        p->look = p->look + LOOK_STEP > LOOK_MAX ? LOOK_MAX : p->look + LOOK_STEP;
     }
     if (in->look_down) {
-        p->look = (pw_s8)(p->look - 8);
-        if (p->look < -0x20) p->look = -0x20;
+        p->look = p->look - LOOK_STEP < -LOOK_MAX ? -LOOK_MAX : p->look - LOOK_STEP;
     }
 
     if (in->jump || p->jump_buf) {
-        /* ---------------------------------------------- 0xBEF3: jump / climb up */
-        p->look = 0;
-        if (p->jump_buf) {
-            p->jump_buf--;
-        }
-        p->idle_ctr = 0;
-        if ((ground == 1 && G(lv, si, p->cell_y - 2) == 1) ||
-            (G(lv, si, p->cell_y - 1) == 1 && G(lv, si, p->cell_y - 3) == 1)) {
-            /* 0xBF5D: on a ladder: climb, flipping the sprite every 2nd step */
-            if (++p->climb_phase >= 2) {
-                p->facing_left ^= 1;
-                p->climb_phase = 0;
-            }
-            p->frame = FRAME_CLIMB;
-            p->jump_ctr = 0;
-        } else if (ground != 0) {
-            /* 0xBF86: standing: start a jump */
-            if (!p->busy_anim) p->frame = FRAME_LAND;
-            p->jump_ctr = 0;
-        } else {
-            /* 0xBF9B: in the air */
-            if (!p->busy_anim) p->frame = (p->jump_ctr < 10) ? FRAME_JUMP_UP : FRAME_FALL;
-        }
-
-        if (p->jump_ctr < 10) {
-            /* 0xBFC1: rising */
-            if (p->jump_ctr == 0) {
-                if (p->frame == FRAME_CLIMB) {
-                    if (p->climb_phase) {           /* climbs every other frame */
-                        p->scr_y += 8;
-                        p->cell_y++;
-                    }
-                } else {
-                    sfx(ev, PW_SFX_JUMP);
-                }
-            }
-            p->scr_y -= 8;                          /* 0xBFE8: one cell up */
-            p->cell_y--;
-            for (di = p->cell_x; di < p->cell_x + 3; di++) {
-                if (G(lv, di, p->cell_y - 5) == 2) { /* 0xC012: head hits a wall */
-                    p->scr_y += 8;
-                    if (p->jump_ctr < 10) p->jump_ctr = 16;
-                    p->cell_y++;
-                    sfx(ev, PW_SFX_BUMP_HEAD);
-                    break;
-                }
-            }
-        } else {
-            /* 0xC03F: jump used up: fall */
-            p->idle_ctr = 0;
-            p->scr_y += 8;
-            p->cell_y++;
-            p->look = (pw_s8)0xF0;
-            if (!p->busy_anim) p->frame = FRAME_FALL;
-        }
+        jump_or_climb(p, lv, ground, col, ev);
     } else {
-        /* ------------------------------------------------ 0xC069: no jump key */
-        p->jump_ctr = 10;
-        if (ground == 0 || (in->down && ground == 1)) {
-            /* 0xC088: falling, or climbing down a ladder */
-            p->look = 0x10;
-            if ((ground == 1 || G(lv, si, p->cell_y + 1) == 1) &&
-                (G(lv, si, p->cell_y - 1) == 1 || G(lv, si, p->cell_y - 2) == 1)) {
-                /* 0xC0E0: ladder */
-                if (++p->climb_phase >= 2) {
-                    p->climb_phase = 0;
-                    p->facing_left ^= 1;
-                }
-                p->frame = FRAME_CLIMB;
-            } else if (!p->busy_anim) {
-                p->frame = FRAME_FALL;               /* 0xC0FD */
-            }
-            /* 0xC10A: don't fall into walls */
-            if (G(lv, p->cell_x, p->cell_y - 1) == 2) {
-                p->cell_x++;
-                p->scr_x += 8;
-            }
-            if (G(lv, p->cell_x + 3, p->cell_y - 1) == 2) {
-                p->cell_x--;
-                p->scr_x -= 8;
-            }
-            /* 0xC153: move down one cell */
-            if (!(p->frame == FRAME_LAND && p->climb_phase != 0)) {
-                p->scr_y += 8;
-                p->cell_y++;
-            }
-        }
+        fall_or_climb_down(p, lv, ground, col, in->down);
+    }
+    if (++p->jump_ctr > JUMP_CTR_MAX) {
+        p->jump_ctr = JUMP_CTR_MAX;
     }
 
-    /* 0xC169 */
-    p->jump_ctr++;
-    if (p->jump_ctr >= 17) {
-        p->jump_ctr = 16;
-    }
-
-    /* 0xC17B: idle animation */
     if (!in->left && !in->right && !in->jump && !in->down && ground != 0) {
-        p->idle_ctr++;
-        if (p->idle_ctr > 26 && p->frame != FRAME_THROW) {
-            p->idle_face ^= 1;
-            p->idle_ctr = 0;
-            if (p->frame != FRAME_CLIMB) {
-                p->frame = FRAME_STAND;
-            }
-        } else if (p->frame > 1 && p->frame < 8) {
-            p->frame = FRAME_STAND;
-        } else if (p->frame == FRAME_FALL) {
-            p->frame = FRAME_LAND;
-        } else if (p->frame == FRAME_LAND && p->idle_ctr >= 4) {
-            p->frame = FRAME_STAND;
-        }
+        idle(p);
     }
-
-    /* 0xC221: walk left */
     if (in->left) {
-        p->idle_ctr = 0;
-        p->scr_x -= 8;
-        p->cell_x--;
-        p->facing_left = 1;
-        p->right_step = -1;
-        if (++p->left_step > 5) p->left_step = 0;
-        if (G(lv, p->cell_x + 3, p->cell_y + 1) == 4) {     /* ramp down */
-            p->cell_y++;
-            p->scr_y += 8;
-            p->frame = k_walk[p->left_step];
-        }
-        for (r = p->cell_y - 5; r < p->cell_y; r++) {
-            if (G(lv, p->cell_x, r) == 2) {                 /* wall: step back */
-                p->cell_x++;
-                p->scr_x += 8;
-                goto left_done;
-            }
-        }
-        if (G(lv, p->cell_x + 1, p->cell_y - 1) == 3) {     /* ramp up */
-            p->cell_y--;
-            p->scr_y -= 8;
-            p->frame = k_walk[p->left_step];
-        }
-left_done:
-        if (p->prev_scr_y == p->scr_y) {
-            p->frame = k_walk[p->left_step];
-        }
+        walk_left(p, lv);
     }
-
-    /* 0xC305: walk right */
     if (in->right) {
-        p->scr_x += 8;
-        p->cell_x++;
-        p->idle_ctr = 0;
-        p->facing_left = 0;
-        p->left_step = -1;
-        if (++p->right_step > 5) p->right_step = 0;
-        if (G(lv, p->cell_x + 2, p->cell_y - 1) == 4) {     /* ramp up */
-            p->cell_y--;
-            p->scr_y -= 8;
-            p->frame = k_walk[p->right_step];
-        } else if (G(lv, p->cell_x, p->cell_y + 1) == 3) {  /* ramp down */
-            p->cell_y++;
-            p->scr_y += 8;
-            p->frame = k_walk[p->right_step];
-        }
-        for (r = p->cell_y - 5; r < p->cell_y; r++) {
-            if (G(lv, p->cell_x + 3, r) == 2) {             /* wall: step back */
-                p->cell_x--;
-                p->scr_x -= 8;
-                break;
-            }
-        }
-        if (p->prev_scr_y == p->scr_y) {
-            p->frame = k_walk[p->right_step];
-        }
+        walk_right(p, lv);
     }
-
-    /* 0xC3EF: squeeze out of walls on both sides */
     if (p->squeeze) {
-        di = p->cell_x + 3;                 /* computed once, as in the original */
-        for (r = p->cell_y - 5; r < p->cell_y; r++) {
-            if (G(lv, p->cell_x, r) == 2) {
-                p->cell_x++;
-                p->scr_x += 8;
-            }
-            if (G(lv, di, r) == 2) {
-                p->cell_x--;
-                p->scr_x -= 8;
-            }
-        }
+        squeeze_out(p, lv);
     }
-
-    /* 0xC455: footsteps */
-    if (p->frame == 2 || p->frame == 5) {
-        sfx(ev, PW_SFX_FOOTSTEP);
+    if (p->frame == 2 || p->frame == 5) {    // a foot comes down
+        play(ev, PW_SFX_FOOTSTEP);
     }
-
-    /* 0xC46B: exit door (header words 9/10 = exit cell) + Enter */
-    if (lv->unknown_9 + 2 >= p->cell_x && lv->unknown_9 - 2 <= p->cell_x &&
-        lv->unknown_10 + 7 >= p->cell_y && lv->unknown_10 + 5 <= p->cell_y && in->enter) {
-        ev->at_exit = PW_TRUE;
+    if (in->enter && p->cell_x >= lv->exit_x - 2 && p->cell_x <= lv->exit_x + 2 &&
+        p->cell_y >= lv->exit_y + 5 && p->cell_y <= lv->exit_y + 7) {
+        ev->at_exit = true;
     }
-
-    /* 0xC4C3: below the bottom of the map = dead */
-    if (2 * lv->maxy - 1 < p->cell_y) {
-        ev->fell_off = PW_TRUE;
-        sfx(ev, PW_SFX_FALL_DEAD);
+    if (p->cell_y > 2 * lv->height - 1) {     // below the bottom of the map
+        ev->fell_off = true;
+        play(ev, PW_SFX_FALL_DEAD);
     }
 }
 
 void pw_player_camera(pw_player *p, const pw_level *lv)
 {
-    /* image 0xB584..0xB5FC: keep the player between x 140..148, y 88..112 (+look) */
-    if (p->cam_x > 0 && p->scr_x < 0x8C) {
+    // Keep the player between x 140..148 and y 88..112 on the screen (y moved by look).
+    if (p->cam_x > 0 && p->scr_x < 140) {
         p->cam_x--;
         p->scr_x += 8;
-    } else if (2 * lv->maxx - 37 > p->cam_x && p->scr_x > 0x94) {
+    } else if (p->cam_x < 2 * lv->width - 37 && p->scr_x > 148) {
         p->cam_x++;
         p->scr_x -= 8;
     }
-    if (p->cam_y > 0 && p->look + 0x58 > p->scr_y) {
+    if (p->cam_y > 0 && p->scr_y < p->look + 88) {
         p->cam_y--;
         p->scr_y += 8;
-    } else if (2 * lv->maxy - 17 > p->cam_y && p->look + 0x70 < p->scr_y) {
+    } else if (p->cam_y < 2 * lv->height - 17 && p->scr_y > p->look + 112) {
         p->cam_y++;
         p->scr_y -= 8;
     }
@@ -348,8 +333,7 @@ void pw_player_camera(pw_player *p, const pw_level *lv)
 
 int pw_player_sprite(const pw_player *p)
 {
-    /* image 0xBAA3: frame 1 uses the idle facing, others the walking facing */
-    int left;
-    left = (p->frame == 1) ? p->idle_face : p->facing_left;
-    return p->frame + (left ? 13 : 0);
+    // The idle frame (1) faces its own way; the others face the way of walking.
+    bool left = p->frame == 1 ? p->idle_face : p->facing_left;
+    return p->frame + (left ? FRAMES_PER_SIDE : 0);
 }

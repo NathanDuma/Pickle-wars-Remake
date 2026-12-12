@@ -6,13 +6,13 @@
 
 #include "pw_types.h"
 
-pw_bool pw_play_init(void);
-void    pw_play_tick(pw_u32 buttons);   /* one 120 Hz timer tick */
+bool pw_play_init(void);
+void    pw_play_tick(uint32_t buttons);   /* one 120 Hz timer tick */
 void    pw_play_draw(void);
-pw_bool pw_play_wants_quit(void);
+bool pw_play_wants_quit(void);
 
 /* Play the intro cinematics (C0, C1) and the main menu at start (default on). */
-void    pw_play_set_intro(pw_bool on);
+void    pw_play_set_intro(bool on);
 
 /* testing aid (headless script digits): queue a PW_MSG_* as if the game had */
 void    pw_play_debug_post(int msg);

@@ -1,33 +1,30 @@
-/*
- * pw_music.h - XMIDI music player.
- *
- * The music files (M1, M30..M37 in PW1.MIS / PW.MIS) are Miles XMIDI
- * (FORM XDIR / CAT XMID / EVNT) played by MIDPAK. f_028BD picks
- * M(30 + level % 4) at level start and starts sequence 0 when the sound
- * option is "sound + music" (DS:009E = 2). M1 holds the title tunes.
- *
- * XMIDI timing is fixed at 120 ticks per second, which is also the game's
- * timer rate, so pw_music_tick() is called once per game timer tick.
- * Notes carry their duration; the player schedules the note-offs.
- * Loops: controller 116 (FOR, count 0 = forever) / 117 (NEXT).
- * At the end of the track the sequence starts again, like MIDPAK does
- * for level music.
- *
- * Output is plain MIDI short messages through Platform_MidiOut().
- */
+// pw_music.h - the music player (XMIDI).
+//
+// The songs (M1, M30..M37 in PW1.MIS / PW.MIS) are XMIDI files, a version of
+// MIDI from the Miles sound library, which the original plays with MIDPAK.
+// Levels play M(30 + level % 4); M1 holds the title tunes; the cinematics pick
+// their own. One file can hold several songs ("sequences").
+//
+// XMIDI times everything in ticks of 1/120 second, which is also the game's
+// timer, so pw_music_tick() runs once per game tick. Unlike plain MIDI, a note
+// carries its own length, so the player keeps a list of notes to stop.
+// Loops use controller 116 (loop start, count 0 = forever) and 117 (loop end).
+// At the end of a song it starts again, as MIDPAK does for level music.
+//
+// The output is ordinary MIDI messages, sent through Platform_MidiOut().
 #ifndef PW_MUSIC_H
 #define PW_MUSIC_H
 
-#include "pw_types.h"
+#include <stdbool.h>
 
-/* Load file "M<num>" from the archive `mis` ("PW1.MIS" / "PW.MIS") and play
- * sequence `seq`. Returns PW_FALSE if the file or sequence is missing. */
-pw_bool pw_music_play(const char *mis, int num, int seq);
-void    pw_music_stop(void);
-void    pw_music_tick(void);
-pw_bool pw_music_playing(void);
+// Plays song `seq` of file "M<num>" in archive `mis` ("PW1.MIS" or "PW.MIS").
+// Returns false if the file or the song is missing.
+bool pw_music_play(const char *mis, int num, int seq);
+void pw_music_stop(void);
+void pw_music_tick(void);
+bool pw_music_playing(void);
 
-/* Turn music on/off (stopping silences all notes). */
-void    pw_music_enable(pw_bool on);
+// Music on or off. Turning it off stops the notes that are sounding.
+void pw_music_enable(bool on);
 
-#endif /* PW_MUSIC_H */
+#endif // PW_MUSIC_H

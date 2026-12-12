@@ -12,12 +12,12 @@ void pw_game_set_mode(int mode)
     s_mode = mode;
 }
 
-pw_bool pw_game_init(void)
+bool pw_game_init(void)
 {
     return s_mode == PW_MODE_VIEWER ? pw_viewer_init() : pw_play_init();
 }
 
-void pw_game_tick(pw_u32 buttons)
+void pw_game_tick(uint32_t buttons)
 {
     if (s_mode == PW_MODE_VIEWER) {
         pw_viewer_tick(buttons);
@@ -35,7 +35,7 @@ void pw_game_draw(void)
     }
 }
 
-pw_bool pw_game_wants_quit(void)
+bool pw_game_wants_quit(void)
 {
     return s_mode == PW_MODE_VIEWER ? pw_viewer_wants_quit() : pw_play_wants_quit();
 }

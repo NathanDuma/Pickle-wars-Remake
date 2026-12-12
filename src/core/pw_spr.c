@@ -1,35 +1,24 @@
-/*
- * pw_spr.c - .SPR run-length decoder.
- */
+// pw_spr.c - .SPR decoder (see pw_spr.h).
 #include <string.h>
 #include "pw_spr.h"
+#include "pw_types.h"
 
-pw_u32 pw_spr_decode(const pw_u8 *src, pw_u32 src_len, pw_u8 *dst)
+int pw_spr_decode(const uint8_t *src, int src_len, uint8_t *dst)
 {
-    pw_u32 i;
-    pw_u32 pos;       /* linear position in file order (bottom row first) */
-    pw_u32 total;
-    pw_u8  colour;
-    pw_u32 run;
-    pw_u32 x;
-    pw_u32 y;
+    const int screen_pixels = PW_SCREEN_W * PW_SCREEN_H;
+    int pos = 0;                             // pixels so far, in file order
 
-    total = (pw_u32)PW_SCREEN_W * PW_SCREEN_H;
-    memset(dst, 0, total);
-    pos = 0;
+    memset(dst, 0, screen_pixels);
+    for (int i = 0; i + 1 < src_len; i += 2) {
+        uint8_t colour = src[i];
+        int count = src[i + 1];
 
-    for (i = 0; i + 1 < src_len; i += 2) {
-        colour = src[i];
-        run = src[i + 1];
-        while (run > 0 && pos < total) {
-            /* file row 0 is the bottom of the screen */
-            y = (PW_SCREEN_H - 1) - pos / PW_SCREEN_W;
-            x = pos % PW_SCREEN_W;
+        for (; count > 0 && pos < screen_pixels; count--, pos++) {
+            int y = (PW_SCREEN_H - 1) - pos / PW_SCREEN_W;   // file starts at the bottom row
+            int x = pos % PW_SCREEN_W;
             dst[y * PW_SCREEN_W + x] = colour;
-            pos++;
-            run--;
         }
-        pos += run;   /* anything past the screen is ignored, but counted */
+        pos += count;                        // pixels past the screen still count
     }
     return pos;
 }

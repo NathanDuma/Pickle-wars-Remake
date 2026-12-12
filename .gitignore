@@ -46,3 +46,7 @@ desktop.ini
 
 # packaged game for sharing (holds the game data)
 dist/
+
+# check.py baseline: depends on your own data/pw.pak, so each computer records its own
+tests/baseline/
+tests/last_result.txt

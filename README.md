@@ -65,6 +65,9 @@ whenever a file in `assets\` or `tools\` changes, so editing a PNG and running `
 `pickle.exe --viewer` (or `run.bat -Viewer`) starts the **level viewer**: arrows scroll, PgUp/PgDn change level, Enter switches to the
 screen browser (Left/Right screen, Up/Down palette).
 
+`pickle.exe --debug` is for testing: **F9** jumps to the level before and **F10** to the next one, through all
+three episodes (instead of opening help). Not during cutscenes or the demo.
+
 The window title shows what you're looking at. `build.ps1` rebuilds `data\pw.pak` automatically when the tools change.
 
 Building only needs Python. The PNG export tools (`spr2png`, `tiles2png`, `render_level`) also need `pip install pillow`.

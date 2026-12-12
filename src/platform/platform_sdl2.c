@@ -1,7 +1,8 @@
 /*
  * platform_sdl2.c - Windows / macOS / Linux platform layer (SDL2).
  *
- * Usage: pickle [--viewer] [--festive | --no-festive] [path/to/pw.pak]
+ * Usage: pickle [--viewer] [--debug] [--festive | --no-festive] [path/to/pw.pak]
+ *   --debug: F9 / F10 jump to the level before / after (instead of help)
  * Default pack locations tried: data/pw.pak, then next to / above the exe.
  */
 #define SDL_MAIN_HANDLED
@@ -18,7 +19,8 @@
 static SDL_Window   *s_window;
 static SDL_Renderer *s_renderer;
 static SDL_Texture  *s_texture;
-static pw_bool       s_quit;
+static bool       s_quit;
+static bool       s_debug;        /* --debug: F9 / F10 skip levels */
 static Uint64        s_last_counter;
 static double        s_tick_accum;
 static SDL_AudioDeviceID s_audio;
@@ -46,7 +48,7 @@ int Platform_TicksDue(void)
 
 /* ----------------------------------------------------------------- video */
 
-void Platform_Present(const pw_u8 *fb, const pw_u8 *palette)
+void Platform_Present(const uint8_t *fb, const uint8_t *palette)
 {
     Uint32 lut[256];
     void *pixels;
@@ -55,15 +57,15 @@ void Platform_Present(const pw_u8 *fb, const pw_u8 *palette)
     int y;
     int x;
     Uint32 *row;
-    pw_u8 r;
-    pw_u8 g;
-    pw_u8 b;
+    uint8_t r;
+    uint8_t g;
+    uint8_t b;
 
     /* 6-bit VGA DAC values -> 8-bit, the way VGA hardware scales them */
     for (i = 0; i < 256; i++) {
-        r = (pw_u8)(palette[i * 3 + 0] & 63);
-        g = (pw_u8)(palette[i * 3 + 1] & 63);
-        b = (pw_u8)(palette[i * 3 + 2] & 63);
+        r = (uint8_t)(palette[i * 3 + 0] & 63);
+        g = (uint8_t)(palette[i * 3 + 1] & 63);
+        b = (uint8_t)(palette[i * 3 + 2] & 63);
         lut[i] = 0xFF000000u |
                  ((Uint32)((r << 2) | (r >> 4)) << 16) |
                  ((Uint32)((g << 2) | (g >> 4)) << 8) |
@@ -191,7 +193,7 @@ static void pump_events(void)
 
     while (SDL_PollEvent(&e)) {
         if (e.type == SDL_QUIT) {
-            s_quit = PW_TRUE;
+            s_quit = true;
         } else if (e.type == SDL_TEXTINPUT) {
             for (t = e.text.text; *t != '\0'; t++) {
                 if ((unsigned char)*t >= 32 && (unsigned char)*t < 127) push_char(*t);
@@ -245,23 +247,23 @@ int Platform_GetScan(void)
     return c;
 }
 
-pw_bool Platform_KeyHeld(int scan)
+bool Platform_KeyHeld(int scan)
 {
     const Uint8 *k = SDL_GetKeyboardState(NULL);
     int i;
 
     for (i = 0; i < SDL_NUM_SCANCODES; i++) {
-        if (k[i] && pc_scan((SDL_Scancode)i) == scan) return PW_TRUE;
+        if (k[i] && pc_scan((SDL_Scancode)i) == scan) return true;
     }
-    return PW_FALSE;
+    return false;
 }
 
 /* the original: 50 % of the centre value either way is the dead zone */
 #define AXIS_DEAD 16384
 
-pw_u32 Platform_Joystick(void)
+uint32_t Platform_Joystick(void)
 {
-    pw_u32 b = 0;
+    uint32_t b = 0;
     int x;
     int y;
 
@@ -290,10 +292,10 @@ pw_u32 Platform_Joystick(void)
     return b;
 }
 
-pw_u32 Platform_GetInput(void)
+uint32_t Platform_GetInput(void)
 {
     const Uint8 *k;
-    pw_u32 b;
+    uint32_t b;
 
     pump_events();
     k = SDL_GetKeyboardState(NULL);
@@ -317,11 +319,17 @@ pw_u32 Platform_GetInput(void)
     /* the original: H or any of F1..F10 open the help */
     if (k[SDL_SCANCODE_H] || k[SDL_SCANCODE_F1] || k[SDL_SCANCODE_F2] || k[SDL_SCANCODE_F3] ||
         k[SDL_SCANCODE_F4] || k[SDL_SCANCODE_F5] || k[SDL_SCANCODE_F6] || k[SDL_SCANCODE_F7] ||
-        k[SDL_SCANCODE_F8] || k[SDL_SCANCODE_F9] || k[SDL_SCANCODE_F10]) b |= PW_BTN_HELP;
+        k[SDL_SCANCODE_F8]) b |= PW_BTN_HELP;
+    if (s_debug) {
+        if (k[SDL_SCANCODE_F9])  b |= PW_BTN_DEBUG_PREV;    /* level skip, see --debug */
+        if (k[SDL_SCANCODE_F10]) b |= PW_BTN_DEBUG_NEXT;
+    } else if (k[SDL_SCANCODE_F9] || k[SDL_SCANCODE_F10]) {
+        b |= PW_BTN_HELP;
+    }
     return b;
 }
 
-pw_bool Platform_ShouldQuit(void)
+bool Platform_ShouldQuit(void)
 {
     return s_quit;
 }
@@ -331,15 +339,15 @@ pw_bool Platform_ShouldQuit(void)
 int Platform_AssetCount(void)                 { return pak_count(); }
 const char *Platform_AssetName(int i)         { return pak_name(i); }
 int Platform_AssetFind(const char *name)      { return pak_find(name); }
-pw_u32 Platform_AssetSize(int i)              { return pak_size(i); }
-pw_u32 Platform_LoadAsset(int i, void *dst, pw_u32 max) { return pak_load(i, dst, max); }
+uint32_t Platform_AssetSize(int i)              { return pak_size(i); }
+uint32_t Platform_LoadAsset(int i, void *dst, uint32_t max) { return pak_load(i, dst, max); }
 
 /* ----------------------------------------------------------------- audio */
 
 static void SDLCALL audio_callback(void *user, Uint8 *stream, int len)
 {
     (void)user;
-    pw_audio_render((pw_s16 *)stream, len / 2, s_audio_rate);
+    pw_audio_render((int16_t *)stream, len / 2, s_audio_rate);
 }
 
 static void open_audio(void)
@@ -362,7 +370,7 @@ static void open_audio(void)
     SDL_PauseAudioDevice(s_audio, 0);
 }
 
-void Platform_AudioLock(pw_bool lock)
+void Platform_AudioLock(bool lock)
 {
     if (s_audio == 0) {
         return;
@@ -381,12 +389,12 @@ void Platform_AudioLock(pw_bool lock)
 #include <windows.h>
 #include <mmsystem.h>
 static HMIDIOUT s_midi;
-static pw_bool  s_midi_tried;
+static bool  s_midi_tried;
 
-void Platform_MidiOut(pw_u32 msg)
+void Platform_MidiOut(uint32_t msg)
 {
     if (!s_midi_tried) {
-        s_midi_tried = PW_TRUE;
+        s_midi_tried = true;
         if (midiOutOpen(&s_midi, MIDI_MAPPER, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR) {
             s_midi = NULL;
         }
@@ -405,7 +413,7 @@ static void close_midi(void)
     }
 }
 #else
-void Platform_MidiOut(pw_u32 msg) { (void)msg; }
+void Platform_MidiOut(uint32_t msg) { (void)msg; }
 static void close_midi(void) { }
 #endif
 
@@ -428,21 +436,21 @@ static void file_path(const char *name, char *out, size_t max)
     SDL_strlcat(out, name, max);
 }
 
-pw_bool Platform_FileWrite(const char *name, const void *buf, pw_u32 len)
+bool Platform_FileWrite(const char *name, const void *buf, uint32_t len)
 {
     char path[512];
     FILE *f;
-    pw_bool ok;
+    bool ok;
 
     file_path(name, path, sizeof(path));
     f = fopen(path, "wb");
-    if (f == NULL) return PW_FALSE;
+    if (f == NULL) return false;
     ok = (fwrite(buf, 1, len, f) == len);
     fclose(f);
     return ok;
 }
 
-pw_u32 Platform_FileRead(const char *name, void *buf, pw_u32 max_len)
+uint32_t Platform_FileRead(const char *name, void *buf, uint32_t max_len)
 {
     char path[512];
     FILE *f;
@@ -453,12 +461,12 @@ pw_u32 Platform_FileRead(const char *name, void *buf, pw_u32 max_len)
     if (f == NULL) return 0;
     n = fread(buf, 1, max_len, f);
     fclose(f);
-    return (pw_u32)n;
+    return (uint32_t)n;
 }
 
 /* ------------------------------------------------------------------ main */
 
-static pw_bool open_pak(const char *given)
+static bool open_pak(const char *given)
 {
     char path[1024];
     char *base;
@@ -510,12 +518,12 @@ int Platform_GetMonth(void)
     return lt != NULL ? lt->tm_mon + 1 : 0;
 }
 
-pw_u32 Platform_Seed(void)
+uint32_t Platform_Seed(void)
 {
-    return (pw_u32)time(NULL) ^ (pw_u32)SDL_GetPerformanceCounter();
+    return (uint32_t)time(NULL) ^ (uint32_t)SDL_GetPerformanceCounter();
 }
 
-/* The window icon: "ICON" in the pak (u16 w, u16 h, RGBA), the game's own
+/* The window icon: "ICON" in the pak (uint16_t w, uint16_t h, RGBA), the game's own
  * pickle, made by tools/build_pak.py. */
 static void set_window_icon(void)
 {
@@ -546,6 +554,8 @@ int main(int argc, char **argv)
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--viewer") == 0) {
             pw_game_set_mode(PW_MODE_VIEWER);
+        } else if (strcmp(argv[i], "--debug") == 0) {
+            s_debug = true;
         } else if (strcmp(argv[i], "--festive") == 0) {
             s_month_override = 12;
         } else if (strcmp(argv[i], "--no-festive") == 0) {
@@ -583,7 +593,7 @@ int main(int argc, char **argv)
 
     s_last_counter = SDL_GetPerformanceCounter();
     while (!s_quit && !pw_game_wants_quit()) {
-        pw_u32 buttons = Platform_GetInput();
+        uint32_t buttons = Platform_GetInput();
         ticks = Platform_TicksDue();
         while (ticks-- > 0) {
             pw_game_tick(buttons);

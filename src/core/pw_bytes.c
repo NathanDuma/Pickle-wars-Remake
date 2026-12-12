@@ -1,71 +1,50 @@
-/*
- * pw_bytes.c - little-endian readers and tiny string helpers.
- */
+// pw_bytes.c - small string helpers (see pw_bytes.h).
 #include "pw_bytes.h"
 
-pw_u16 pw_read_u16_le(const pw_u8 *p)
+bool pw_str_equal(const char *a, const char *b)
 {
-    return (pw_u16)(p[0] | ((pw_u16)p[1] << 8));
-}
-
-pw_s16 pw_read_s16_le(const pw_u8 *p)
-{
-    return (pw_s16)pw_read_u16_le(p);
-}
-
-pw_u32 pw_read_u32_le(const pw_u8 *p)
-{
-    return (pw_u32)p[0] | ((pw_u32)p[1] << 8) | ((pw_u32)p[2] << 16) | ((pw_u32)p[3] << 24);
-}
-
-int pw_strcmp(const char *a, const char *b)
-{
-    while (*a && *a == *b) {
+    while (*a != '\0' && *a == *b) {
         a++;
         b++;
     }
-    return (int)(unsigned char)*a - (int)(unsigned char)*b;
+    return *a == *b;
 }
 
-void pw_strncpy(char *dst, const char *src, int max)
+void pw_str_copy(char *dst, const char *src, int size)
 {
-    int i;
-    if (max <= 0) {
+    if (size <= 0) {
         return;
     }
-    for (i = 0; i < max - 1 && src[i]; i++) {
+    int i = 0;
+    for (; i < size - 1 && src[i] != '\0'; i++) {
         dst[i] = src[i];
     }
     dst[i] = '\0';
 }
 
-void pw_strcat(char *dst, const char *src, int max)
+void pw_str_append(char *dst, const char *src, int size)
 {
-    int len;
-    len = 0;
-    while (len < max && dst[len]) {
+    int len = 0;
+    while (len < size && dst[len] != '\0') {
         len++;
     }
-    pw_strncpy(dst + len, src, max - len);
+    pw_str_copy(dst + len, src, size - len);
 }
 
-void pw_strcat_int(char *dst, int value, int max)
+void pw_str_append_int(char *dst, int value, int size)
 {
-    char tmp[12];
-    int i;
-    int neg;
-    unsigned int v;
+    char digits[12];                 // "-2147483648" and the '\0'
+    int pos = sizeof(digits) - 1;
+    // Work in unsigned so the most negative int doesn't overflow when negated.
+    unsigned int v = value < 0 ? 0u - (unsigned int)value : (unsigned int)value;
 
-    neg = value < 0;
-    v = neg ? (unsigned int)(-value) : (unsigned int)value;
-    i = 11;
-    tmp[i] = '\0';
+    digits[pos] = '\0';
     do {
-        tmp[--i] = (char)('0' + v % 10);
+        digits[--pos] = (char)('0' + v % 10);
         v /= 10;
-    } while (v > 0 && i > 1);
-    if (neg) {
-        tmp[--i] = '-';
+    } while (v > 0);
+    if (value < 0) {
+        digits[--pos] = '-';
     }
-    pw_strcat(dst, tmp + i, max);
+    pw_str_append(dst, digits + pos, size);
 }

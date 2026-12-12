@@ -18,13 +18,13 @@
 
 enum { MODE_LEVEL, MODE_SCREEN };
 
-static pw_u8    s_fb[PW_SCREEN_W * PW_SCREEN_H];
-static pw_u8    s_palette[PW_PALETTE_BYTES];
+static uint8_t    s_fb[PW_SCREEN_W * PW_SCREEN_H];
+static uint8_t    s_palette[PW_PALETTE_BYTES];
 static pw_world s_world;
 static int      s_mode;
-static pw_bool  s_dirty;
-static pw_bool  s_quit;
-static pw_u32   s_prev_buttons;
+static bool  s_dirty;
+static bool  s_quit;
+static uint32_t   s_prev_buttons;
 static int      s_scroll_ctr;
 static int      s_anim_ticks;
 static int      s_anim_ctr;
@@ -39,20 +39,20 @@ static int s_cur_level;
 static int s_cam_x;             /* cells */
 static int s_cam_y;
 
-static pw_bool ends_with(const char *s, const char *suffix)
+static bool ends_with(const char *s, const char *suffix)
 {
     int ls;
     int lx;
     ls = (int)strlen(s);
     lx = (int)strlen(suffix);
-    return lx <= ls && pw_strcmp(s + ls - lx, suffix) == 0;
+    return lx <= ls && pw_str_equal(s + ls - lx, suffix);
 }
 
-static pw_bool is_palette(int index)
+static bool is_palette(int index)
 {
     const char *dot;
     if (Platform_AssetSize(index) != PW_PALETTE_BYTES) {
-        return PW_FALSE;
+        return false;
     }
     dot = strrchr(Platform_AssetName(index), '.');
     return dot != NULL && dot[1] == 'P' && dot[2] >= '0' && dot[2] <= '9';
@@ -62,8 +62,8 @@ static void clamp_camera(void)
 {
     int max_x;
     int max_y;
-    max_x = 2 * s_world.lv.maxx - 37;
-    max_y = 2 * s_world.lv.maxy - 17;
+    max_x = 2 * s_world.lv.width - 37;
+    max_y = 2 * s_world.lv.height - 17;
     if (s_cam_x > max_x) s_cam_x = max_x;
     if (s_cam_y > max_y) s_cam_y = max_y;
     if (s_cam_x < 0) s_cam_x = 0;
@@ -97,11 +97,11 @@ static void pick_default_palette(void)
 
 static void draw_screen(void)
 {
-    pw_u32 len;
-    pw_u8 *raw;
+    uint32_t len;
+    uint8_t *raw;
 
     pw_arena_reset();
-    s_world.ok = PW_FALSE;
+    s_world.ok = false;
     raw = pw_asset_load(s_screens[s_cur_screen], &len);
     if (raw != NULL) {
         pw_spr_decode(raw, len, s_fb);
@@ -114,20 +114,20 @@ static void caption(void)
     char c[128];
     c[0] = '\0';
     if (s_mode == MODE_LEVEL) {
-        pw_strcat(c, "Viewer - ", sizeof(c));
-        pw_strcat(c, pw_world_level_name(s_cur_level), sizeof(c));
-        if (!s_world.ok) pw_strcat(c, " (failed to load)", sizeof(c));
-        pw_strcat(c, "   PgUp/PgDn level, arrows scroll, Enter screens", sizeof(c));
+        pw_str_append(c, "Viewer - ", sizeof(c));
+        pw_str_append(c, pw_world_level_name(s_cur_level), sizeof(c));
+        if (!s_world.ok) pw_str_append(c, " (failed to load)", sizeof(c));
+        pw_str_append(c, "   PgUp/PgDn level, arrows scroll, Enter screens", sizeof(c));
     } else {
-        pw_strcat(c, "Viewer - ", sizeof(c));
-        pw_strcat(c, Platform_AssetName(s_screens[s_cur_screen]), sizeof(c));
-        pw_strcat(c, "  palette ", sizeof(c));
-        pw_strcat(c, Platform_AssetName(s_palettes[s_cur_palette]), sizeof(c));
+        pw_str_append(c, "Viewer - ", sizeof(c));
+        pw_str_append(c, Platform_AssetName(s_screens[s_cur_screen]), sizeof(c));
+        pw_str_append(c, "  palette ", sizeof(c));
+        pw_str_append(c, Platform_AssetName(s_palettes[s_cur_palette]), sizeof(c));
     }
     Platform_SetCaption(c);
 }
 
-pw_bool pw_viewer_init(void)
+bool pw_viewer_init(void)
 {
     int i;
     int n;
@@ -143,41 +143,41 @@ pw_bool pw_viewer_init(void)
         }
     }
     if (pw_world_list_levels() == 0 || s_num_screens == 0 || s_num_palettes == 0) {
-        return PW_FALSE;
+        return false;
     }
     s_cur_screen = 0;
     s_cur_level = 0;
     pick_default_palette();
     s_mode = MODE_LEVEL;
-    s_dirty = PW_TRUE;
-    s_quit = PW_FALSE;
+    s_dirty = true;
+    s_quit = false;
     s_prev_buttons = 0;
-    return PW_TRUE;
+    return true;
 }
 
-void pw_viewer_tick(pw_u32 buttons)
+void pw_viewer_tick(uint32_t buttons)
 {
-    pw_u32 pressed;
+    uint32_t pressed;
 
     pressed = buttons & ~s_prev_buttons;
     s_prev_buttons = buttons;
 
     if (pressed & PW_BTN_ESCAPE) {
-        s_quit = PW_TRUE;
+        s_quit = true;
     }
     if (pressed & PW_BTN_ENTER) {
         s_mode = (s_mode == MODE_LEVEL) ? MODE_SCREEN : MODE_LEVEL;
-        s_dirty = PW_TRUE;
+        s_dirty = true;
         return;
     }
     if (s_mode == MODE_LEVEL) {
         if (pressed & PW_BTN_LOOK_DOWN) {
             s_cur_level = (s_cur_level + 1) % pw_world_level_count();
-            s_dirty = PW_TRUE;
+            s_dirty = true;
         }
         if (pressed & PW_BTN_LOOK_UP) {
             s_cur_level = (s_cur_level + pw_world_level_count() - 1) % pw_world_level_count();
-            s_dirty = PW_TRUE;
+            s_dirty = true;
         }
         if (++s_scroll_ctr >= SCROLL_EVERY) {
             s_scroll_ctr = 0;
@@ -195,20 +195,20 @@ void pw_viewer_tick(pw_u32 buttons)
         if (pressed & PW_BTN_RIGHT) {
             s_cur_screen = (s_cur_screen + 1) % s_num_screens;
             pick_default_palette();
-            s_dirty = PW_TRUE;
+            s_dirty = true;
         }
         if (pressed & PW_BTN_LEFT) {
             s_cur_screen = (s_cur_screen + s_num_screens - 1) % s_num_screens;
             pick_default_palette();
-            s_dirty = PW_TRUE;
+            s_dirty = true;
         }
         if (pressed & PW_BTN_DOWN) {
             s_cur_palette = (s_cur_palette + 1) % s_num_palettes;
-            s_dirty = PW_TRUE;
+            s_dirty = true;
         }
         if (pressed & PW_BTN_UP) {
             s_cur_palette = (s_cur_palette + s_num_palettes - 1) % s_num_palettes;
-            s_dirty = PW_TRUE;
+            s_dirty = true;
         }
     }
 }
@@ -219,19 +219,19 @@ void pw_viewer_draw(void)
         if (s_dirty) {
             load_level();
             caption();
-            s_dirty = PW_FALSE;
+            s_dirty = false;
         }
         pw_world_draw(&s_world, s_fb, s_cam_x, s_cam_y);
         pw_world_draw_front(&s_world, s_fb, s_cam_x, s_cam_y);
     } else if (s_dirty) {
         draw_screen();
         caption();
-        s_dirty = PW_FALSE;
+        s_dirty = false;
     }
     Platform_Present(s_fb, s_palette);
 }
 
-pw_bool pw_viewer_wants_quit(void)
+bool pw_viewer_wants_quit(void)
 {
     return s_quit;
 }

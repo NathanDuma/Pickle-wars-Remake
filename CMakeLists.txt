@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.16)
 project(OpenPickleWars C)
 
 # ---------------------------------------------------------------------------
-# Portable core: strict C89, warnings on. Must stay free of SDL/ultra64.
+# Portable core: C11, warnings on. Must stay free of SDL and libultra.
 # ---------------------------------------------------------------------------
 add_library(pwcore STATIC
     src/core/pw_bytes.c
@@ -24,13 +24,21 @@ add_library(pwcore STATIC
     src/core/pw_platforms.c
     src/core/pw_monsters.c
     src/core/pw_play.c
+    src/core/pw_play_level.c
+    src/core/pw_play_modal.c
+    src/core/pw_play_menu.c
+    src/core/pw_play_save.c
+    src/core/pw_play_cheat.c
+    src/core/pw_play_cine.c
+    src/core/pw_play_draw.c
+    src/core/pw_play_debug.c
     src/core/pw_viewer.c
     src/core/pw_main.c
 )
 target_include_directories(pwcore PUBLIC src/core)
-set_target_properties(pwcore PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+set_target_properties(pwcore PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 if (CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-    target_compile_options(pwcore PRIVATE -Wall -Wextra -pedantic -Wdeclaration-after-statement)
+    target_compile_options(pwcore PRIVATE -Wall -Wextra -pedantic -Wshadow -Wstrict-prototypes)
 endif()
 
 # Platform files may use modern C

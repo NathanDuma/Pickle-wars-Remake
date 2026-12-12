@@ -6,9 +6,9 @@
 
 #include "pw_types.h"
 
-pw_bool pw_viewer_init(void);
-void    pw_viewer_tick(pw_u32 buttons);
+bool pw_viewer_init(void);
+void    pw_viewer_tick(uint32_t buttons);
 void    pw_viewer_draw(void);
-pw_bool pw_viewer_wants_quit(void);
+bool pw_viewer_wants_quit(void);
 
 #endif /* PW_VIEWER_H */

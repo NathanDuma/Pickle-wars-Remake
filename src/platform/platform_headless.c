@@ -8,10 +8,15 @@
  *     . = nothing   L/R/U/D = arrows   J = jump   F = fire   E = enter   X = escape
  *     P = PgUp      N = PgDn
  *     #ENN = play cinematic PWe.CNN   %ENN = play demo PWe.RNN   --trace prints the game state every frame
- *     g = give one key of each colour
+ *     g = give one key of each colour       p = start every moving platform
  *     {ABC} = hold keys A, B, C (scan codes) for one frame
  *     a/b = PW3 final red button 0/1   c = break the PW3 machine   k = die
+ *     [ / ] = the --debug level-skip keys (F9 / F10)   "text" = type text
  *   A frame is written after every script step: OUTDIR/frame_0000.ppm ...
+ *   --hash: instead of images, print "H <frame> <checksum>" for every frame,
+ *   "A <checksum>" of the sound and music made during it, and
+ *   "C <checksum>" for every window caption (tools/check.py compares these with
+ *   a recording, so nothing from the game itself ends up in the test files).
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -21,27 +26,48 @@
 #include "pw_play.h"
 #include "pak_mem.h"
 #include "../core/pw_game.h"
+#include "../core/pw_audio.h"
+#include "../core/pw_arena.h"
 
 static const char *s_outdir;
 static int s_trace;                     /* --trace: print pw_play_debug_state each frame */
+static int s_hash;                      /* --hash: print frame checksums, write no images */
+static int s_mem;                       /* --mem: print the arena's peak use */
 static int s_month;                     /* 0: no clock, as on the N64 */
-static pw_u32 s_seed;
+static uint32_t s_seed;
 
 int Platform_GetMonth(void) { return s_month; }
-pw_u32 Platform_Seed(void) { return s_seed; }
+uint32_t Platform_Seed(void) { return s_seed; }
 static int s_frame;
-static pw_u32 s_buttons;
+static uint32_t s_buttons;
 
 int Platform_TicksDue(void) { return 1; }
 
-void Platform_Present(const pw_u8 *fb, const pw_u8 *palette)
+/* FNV-1a, 32 bit */
+static uint32_t fnv(uint32_t h, const uint8_t *p, uint32_t n)
+{
+    uint32_t i;
+    for (i = 0; i < n; i++) {
+        h ^= p[i];
+        h *= 16777619u;
+    }
+    return h;
+}
+
+void Platform_Present(const uint8_t *fb, const uint8_t *palette)
 {
     char path[512];
     FILE *f;
     int i;
-    pw_u8 c;
-    pw_u8 rgb[3];
+    uint8_t c;
+    uint8_t rgb[3];
 
+    if (s_hash) {
+        uint32_t h = fnv(2166136261u, fb, PW_SCREEN_W * PW_SCREEN_H);
+        h = fnv(h, palette, PW_PALETTE_BYTES);
+        printf("H %d %08lx\n", s_frame++, (unsigned long)h);
+        return;
+    }
     sprintf(path, "%s/frame_%04d.ppm", s_outdir, s_frame++);
     f = fopen(path, "wb");
     if (!f) {
@@ -50,26 +76,39 @@ void Platform_Present(const pw_u8 *fb, const pw_u8 *palette)
     fprintf(f, "P6\n%d %d\n255\n", PW_SCREEN_W, PW_SCREEN_H);
     for (i = 0; i < PW_SCREEN_W * PW_SCREEN_H; i++) {
         c = fb[i];
-        rgb[0] = (pw_u8)(((palette[c * 3 + 0] & 63) << 2) | ((palette[c * 3 + 0] & 63) >> 4));
-        rgb[1] = (pw_u8)(((palette[c * 3 + 1] & 63) << 2) | ((palette[c * 3 + 1] & 63) >> 4));
-        rgb[2] = (pw_u8)(((palette[c * 3 + 2] & 63) << 2) | ((palette[c * 3 + 2] & 63) >> 4));
+        rgb[0] = (uint8_t)(((palette[c * 3 + 0] & 63) << 2) | ((palette[c * 3 + 0] & 63) >> 4));
+        rgb[1] = (uint8_t)(((palette[c * 3 + 1] & 63) << 2) | ((palette[c * 3 + 1] & 63) >> 4));
+        rgb[2] = (uint8_t)(((palette[c * 3 + 2] & 63) << 2) | ((palette[c * 3 + 2] & 63) >> 4));
         fwrite(rgb, 1, 3, f);
     }
     fclose(f);
 }
 
-void Platform_SetCaption(const char *text) { printf("caption: %s\n", text); }
-pw_u32 Platform_GetInput(void) { return s_buttons; }
-pw_bool Platform_ShouldQuit(void) { return PW_FALSE; }
+void Platform_SetCaption(const char *text)
+{
+    if (s_hash) {
+        printf("C %08lx\n", (unsigned long)fnv(2166136261u, (const uint8_t *)text, (uint32_t)strlen(text)));
+    } else {
+        printf("caption: %s\n", text);
+    }
+}
+uint32_t Platform_GetInput(void) { return s_buttons; }
+bool Platform_ShouldQuit(void) { return false; }
 
 int Platform_AssetCount(void)                 { return pak_count(); }
 const char *Platform_AssetName(int i)         { return pak_name(i); }
 int Platform_AssetFind(const char *name)      { return pak_find(name); }
-pw_u32 Platform_AssetSize(int i)              { return pak_size(i); }
-pw_u32 Platform_LoadAsset(int i, void *dst, pw_u32 max) { return pak_load(i, dst, max); }
+uint32_t Platform_AssetSize(int i)              { return pak_size(i); }
+uint32_t Platform_LoadAsset(int i, void *dst, uint32_t max) { return pak_load(i, dst, max); }
 
-void Platform_AudioLock(pw_bool lock)          { (void)lock; }
-void Platform_MidiOut(pw_u32 msg)              { (void)msg; }
+static uint32_t s_sound_hash = 2166136261u;              /* --hash: sound samples and MIDI messages this frame */
+
+void Platform_AudioLock(bool lock)          { (void)lock; }
+void Platform_MidiOut(uint32_t msg)
+{
+    uint8_t b[4] = { (uint8_t)msg, (uint8_t)(msg >> 8), (uint8_t)(msg >> 16), 0xAA };
+    s_sound_hash = fnv(s_sound_hash, b, 4);
+}
 /* files go to the frame output folder, so tests stay self-contained */
 static const char *s_out_dir = ".";
 static char s_typed[64];
@@ -83,20 +122,20 @@ static void file_path(const char *name, char *out, size_t max)
     strncat(out, name, max - strlen(out) - 1);
 }
 
-pw_bool Platform_FileWrite(const char *name, const void *buf, pw_u32 len)
+bool Platform_FileWrite(const char *name, const void *buf, uint32_t len)
 {
     char path[512];
     FILE *f;
 
     file_path(name, path, sizeof(path));
     f = fopen(path, "wb");
-    if (f == NULL) return PW_FALSE;
+    if (f == NULL) return false;
     fwrite(buf, 1, len, f);
     fclose(f);
-    return PW_TRUE;
+    return true;
 }
 
-pw_u32 Platform_FileRead(const char *name, void *buf, pw_u32 max_len)
+uint32_t Platform_FileRead(const char *name, void *buf, uint32_t max_len)
 {
     char path[512];
     FILE *f;
@@ -107,7 +146,7 @@ pw_u32 Platform_FileRead(const char *name, void *buf, pw_u32 max_len)
     if (f == NULL) return 0;
     n = fread(buf, 1, max_len, f);
     fclose(f);
-    return (pw_u32)n;
+    return (uint32_t)n;
 }
 
 /* script character '~' types the next char of PW_TYPE (env), then Enter */
@@ -144,11 +183,11 @@ static int scan_of(char ch)
     return 0;
 }
 
-pw_bool Platform_KeyHeld(int scan)
+bool Platform_KeyHeld(int scan)
 {
     int i;
-    for (i = 0; i < s_nheld; i++) if (s_held[i] == scan) return PW_TRUE;
-    return PW_FALSE;
+    for (i = 0; i < s_nheld; i++) if (s_held[i] == scan) return true;
+    return false;
 }
 
 int Platform_GetScan(void)
@@ -163,9 +202,9 @@ int Platform_GetScan(void)
     return c;
 }
 
-pw_u32 Platform_Joystick(void) { return 0; }
+uint32_t Platform_Joystick(void) { return 0; }
 
-static pw_u32 decode(char ch)
+static uint32_t decode(char ch)
 {
     switch (ch) {
     case 'L': return PW_BTN_LEFT;
@@ -185,6 +224,8 @@ static pw_u32 decode(char ch)
     case 'h': return PW_BTN_HELP;
     case '+': return PW_BTN_FASTER;
     case '-': return PW_BTN_SLOWER;
+    case '[': return PW_BTN_DEBUG_PREV;
+    case ']': return PW_BTN_DEBUG_NEXT;
     default:  return 0;
     }
 }
@@ -198,27 +239,33 @@ int main(int argc, char **argv)
     int a;
 
     a = 1;
-    pw_play_set_intro(PW_FALSE);
+    pw_play_set_intro(false);
     for (;;) {
         if (argc > a && strcmp(argv[a], "--viewer") == 0) {
             pw_game_set_mode(PW_MODE_VIEWER);
             a++;
         } else if (argc > a + 1 && strcmp(argv[a], "--festive") == 0) {
             s_month = 12;                       /* --festive SEED: 0 = hat, 1 = Santa */
-            s_seed = (pw_u32)atoi(argv[a + 1]);
+            s_seed = (uint32_t)atoi(argv[a + 1]);
             a += 2;
         } else if (argc > a && strcmp(argv[a], "--trace") == 0) {
             s_trace = 1;
             a++;
+        } else if (argc > a && strcmp(argv[a], "--hash") == 0) {
+            s_hash = 1;
+            a++;
+        } else if (argc > a && strcmp(argv[a], "--mem") == 0) {
+            s_mem = 1;                          /* print the arena's peak use at the end (stderr) */
+            a++;
         } else if (argc > a && strcmp(argv[a], "--intro") == 0) {
-            pw_play_set_intro(PW_TRUE);
+            pw_play_set_intro(true);
             a++;
         } else {
             break;
         }
     }
     if (argc < a + 3) {
-        fprintf(stderr, "usage: pickle_headless [--viewer] [--intro] [--trace] [--festive 0|1] PAK OUTDIR SCRIPT\n");
+        fprintf(stderr, "usage: pickle_headless [--viewer] [--intro] [--trace] [--hash] [--festive 0|1] PAK OUTDIR SCRIPT\n");
         return 2;
     }
     if (!pak_open_file(argv[a])) {
@@ -280,6 +327,9 @@ int main(int argc, char **argv)
         } else if (script[i] == 'z') {           /* z = tile sheet on/off */
             pw_play_debug_post(-92);
             s_buttons = 0;
+        } else if (script[i] == 'p') {           /* p = start every moving platform */
+            pw_play_debug_post(-91);
+            s_buttons = 0;
         } else if (script[i] == 'g') {           /* g = one key of each colour */
             pw_play_debug_post(-93);
             s_buttons = 0;
@@ -299,6 +349,20 @@ int main(int argc, char **argv)
             pw_game_tick(Platform_GetInput());
         }
         pw_game_draw();
+        if (s_hash) {
+            /* one game frame of sound: 8 ticks of 120 Hz at 22050 samples a second */
+            static int16_t samples[1470];
+            static uint8_t le[1470 * 2];        /* little-endian, so any machine gives the same hash */
+            int k;
+            pw_audio_render(samples, 1470, 22050);
+            for (k = 0; k < 1470; k++) {
+                le[k * 2] = (uint8_t)((uint16_t)samples[k] & 0xFF);
+                le[k * 2 + 1] = (uint8_t)((uint16_t)samples[k] >> 8);
+            }
+            s_sound_hash = fnv(s_sound_hash, le, sizeof(le));
+            printf("A %08lx\n", (unsigned long)s_sound_hash);
+            s_sound_hash = 2166136261u;
+        }
         if (s_trace) {
             char line[160];
             pw_play_debug_state(line, sizeof(line));
@@ -306,6 +370,14 @@ int main(int argc, char **argv)
         }
     }
     pak_close();
-    printf("%d frames written to %s\n", s_frame, s_outdir);
+    if (s_mem) {
+        fprintf(stderr, "arena peak %lu of %lu bytes\n", (unsigned long)pw_arena_peak(),
+                (unsigned long)PW_ARENA_SIZE);
+    }
+    if (s_hash) {
+        printf("END %d frames\n", s_frame);
+    } else {
+        printf("%d frames written to %s\n", s_frame, s_outdir);
+    }
     return 0;
 }

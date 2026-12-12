@@ -1,154 +1,176 @@
-/*
- * pw_level.c - level parser (port of load_level(), PW1.EXE image 0x28BD).
- */
+// pw_level.c - reading a level file (see pw_level.h).
 #include <string.h>
 #include "pw_level.h"
 #include "pw_bytes.h"
 #include "pw_arena.h"
 
+// Reads little-endian words from a buffer; past the end it gives 0 and
+// clears ok, so the caller can check once at the end.
 typedef struct {
-    const pw_u8 *p;
-    const pw_u8 *end;
-    pw_bool ok;
+    const uint8_t *p;
+    const uint8_t *end;
+    bool ok;
 } reader;
 
-static pw_u16 rd_u16(reader *r)
+static int read_word(reader *r)
 {
-    pw_u16 v;
-    if (r->p + 2 > r->end) {
-        r->ok = PW_FALSE;
+    if (r->end - r->p < 2) {
+        r->ok = false;
         return 0;
     }
-    v = pw_read_u16_le(r->p);
+    int v = pw_read_u16_le(r->p);
     r->p += 2;
     return v;
 }
 
-static void rd_words(reader *r, pw_u16 *dst, int n)
+// Run-length data: a word giving the length in bytes, then (count, value)
+// pairs. Fills out (out_size bytes, the rest set to 0) and skips any pairs
+// that do not fit.
+static void read_rle(reader *r, uint8_t *out, int out_size)
 {
-    int i;
-    for (i = 0; i < n; i++) {
-        dst[i] = rd_u16(r);
-    }
-}
+    int length = read_word(r);
+    int used = 0;
+    int pos = 0;
 
-/* Original: image 0x2668. u16 byte length, then (count, value) pairs. */
-static void rd_rle(reader *r, pw_u8 *dst, pw_u32 out_size)
-{
-    pw_u16 length;
-    pw_u32 used;
-    pw_u32 out;
-    pw_u8 count;
-    pw_u8 value;
-
-    length = rd_u16(r);
-    used = 0;
-    out = 0;
-    memset(dst, 0, out_size);
-    while (used < length && out < out_size) {
-        if (r->p + 2 > r->end) {
-            r->ok = PW_FALSE;
+    memset(out, 0, out_size);
+    while (used < length && pos < out_size) {
+        if (r->end - r->p < 2) {
+            r->ok = false;
             return;
         }
-        count = r->p[0];
-        value = r->p[1];
+        int count = r->p[0];
+        uint8_t value = r->p[1];
         r->p += 2;
         used += 2;
-        while (count > 0 && out < out_size) {
-            dst[out++] = value;
-            count--;
+        for (; count > 0 && pos < out_size; count--) {
+            out[pos++] = value;
         }
     }
-    if (used < length) {                 /* output full: skip unread pairs */
-        r->p += length - used;
+    if (used < length) {
+        r->p += length - used;       // pairs left over once out is full
     }
 }
 
-static pw_bool rd_table(reader *r, pw_u16 *count, pw_u16 *dst, int limit, int words)
+// Each table starts with a word giving its number of entries.
+// Returns false if there are more than the original allowed.
+static bool read_count(reader *r, int *count, int limit)
 {
-    *count = rd_u16(r);
-    if (*count > limit) {
-        return PW_FALSE;
-    }
-    rd_words(r, dst, *count * words);
-    return r->ok;
+    *count = read_word(r);
+    return *count <= limit;
 }
 
-pw_bool pw_level_parse(pw_level *lv, const pw_u8 *src, pw_u32 len)
+bool pw_level_parse(pw_level *lv, const uint8_t *src, int len)
 {
-    reader r;
-    pw_u16 n;
-    pw_u16 limits[4];
-    pw_u32 cells;
-    int i;
+    reader r = { .p = src, .end = src + len, .ok = true };
 
-    limits[0] = 16; limits[1] = 16; limits[2] = 16; limits[3] = 160;
     memset(lv, 0, sizeof(*lv));
-    r.p = src;
-    r.end = src + len;
-    r.ok = PW_TRUE;
-
-    lv->maxx = rd_u16(&r);
-    lv->maxy = rd_u16(&r);
-    lv->unknown_2 = rd_u16(&r);
-    lv->back_set = rd_u16(&r);
-    lv->tile_set = rd_u16(&r);
-    lv->backdrop = rd_u16(&r);
-    lv->palette = rd_u16(&r);
-    lv->start_x = rd_u16(&r);
-    lv->start_y = rd_u16(&r);
-    lv->unknown_9 = rd_u16(&r);
-    lv->unknown_10 = rd_u16(&r);
-    if (!r.ok || 2 * lv->maxx > 222 || 2 * lv->maxy > 138) {
-        return PW_FALSE;                 /* "Maxx or Maxy too big" */
+    lv->width      = read_word(&r);
+    lv->height     = read_word(&r);
+    lv->unknown_2  = read_word(&r);
+    lv->back_set   = read_word(&r);
+    lv->tile_set   = read_word(&r);
+    lv->backdrop   = read_word(&r);
+    lv->palette    = read_word(&r);
+    lv->start_x    = read_word(&r);
+    lv->start_y    = read_word(&r);
+    lv->exit_x     = read_word(&r);
+    lv->exit_y     = read_word(&r);
+    if (!r.ok || 2 * lv->width > PW_MAX_GRID_W || 2 * lv->height > PW_MAX_GRID_H) {
+        return false;                // the original: "Maxx or Maxy too big"
     }
 
-    if (!rd_table(&r, &lv->num_monsters, &lv->monsters[0][0], PW_MAX_MONSTERS, 3)) return PW_FALSE;
-    if (!rd_table(&r, &lv->num_drips,    &lv->drips[0][0],    PW_MAX_SMALL, 3))    return PW_FALSE;
-    if (!rd_table(&r, &lv->num_hplats,   &lv->hplats[0][0],   PW_MAX_SMALL, 6))    return PW_FALSE;
-    if (!rd_table(&r, &lv->num_vplats,   &lv->vplats[0][0],   PW_MAX_SMALL, 6))    return PW_FALSE;
-    if (!rd_table(&r, &lv->num_trucks,   &lv->trucks[0][0],   PW_MAX_SMALL, 3))    return PW_FALSE;
-    if (!rd_table(&r, &lv->num_warps,    &lv->warps[0][0],    PW_MAX_SMALL, 4))    return PW_FALSE;
-    if (!rd_table(&r, &lv->num_switches, lv->switches,        PW_MAX_SWITCHES, 1)) return PW_FALSE;
+    if (!read_count(&r, &lv->num_monsters, PW_MAX_MONSTERS)) return false;
+    for (int i = 0; i < lv->num_monsters; i++) {
+        pw_level_monster *m = &lv->monsters[i];
+        m->x = read_word(&r);
+        m->y = read_word(&r);
+        m->type = read_word(&r);
+    }
+    if (!read_count(&r, &lv->num_drips, PW_MAX_SMALL)) return false;
+    for (int i = 0; i < lv->num_drips; i++) {
+        pw_level_drip *d = &lv->drips[i];
+        d->x = read_word(&r);
+        d->top = read_word(&r);
+        d->bottom = read_word(&r);
+    }
+    for (int dir = 0; dir < 2; dir++) {           // horizontal, then vertical platforms
+        int *count = dir == 0 ? &lv->num_hplats : &lv->num_vplats;
+        pw_level_platform *list = dir == 0 ? lv->hplats : lv->vplats;
+        if (!read_count(&r, count, PW_MAX_SMALL)) return false;
+        for (int i = 0; i < *count; i++) {
+            list[i].x = read_word(&r);
+            list[i].y = read_word(&r);
+            list[i].end = read_word(&r);
+            list[i].button_x = read_word(&r);
+            list[i].button_y = read_word(&r);
+            list[i].active = read_word(&r);
+        }
+    }
+    if (!read_count(&r, &lv->num_trucks, PW_MAX_SMALL)) return false;
+    for (int i = 0; i < lv->num_trucks; i++) {
+        pw_level_truck *t = &lv->trucks[i];
+        t->x_min = read_word(&r);
+        t->y = read_word(&r);
+        t->x_max = read_word(&r);
+    }
+    if (!read_count(&r, &lv->num_warps, PW_MAX_SMALL)) return false;
+    for (int i = 0; i < lv->num_warps; i++) {
+        pw_level_warp *w = &lv->warps[i];
+        w->x1 = read_word(&r);
+        w->y1 = read_word(&r);
+        w->x2 = read_word(&r);
+        w->y2 = read_word(&r);
+    }
+    if (!read_count(&r, &lv->num_switches, PW_MAX_SWITCHES)) return false;
+    for (int i = 0; i < lv->num_switches; i++) {
+        lv->switches[i] = (uint16_t)read_word(&r);
+    }
+    if (!r.ok) return false;
 
-    /* image 0x3090: every type-7 monster (window alien) adds its cell
-     * (y/2)*maxx + x/2 to the animated-cell list */
-    for (i = 0; i < lv->num_monsters; i++) {
+    // Each window alien adds its map cell to the switch list, so its
+    // animation is redrawn every frame.
+    for (int i = 0; i < lv->num_monsters; i++) {
+        const pw_level_monster *m = &lv->monsters[i];
         lv->monster_anim[i] = -1;
-        if (lv->monsters[i][2] == 7 && lv->num_switches < PW_MAX_SWITCHES) {
-            lv->monster_anim[i] = (pw_s16)lv->num_switches;
-            lv->switches[lv->num_switches++] =
-                (pw_u16)((lv->monsters[i][1] / 2) * lv->maxx + lv->monsters[i][0] / 2);
+        if (m->type == 7 && lv->num_switches < PW_MAX_SWITCHES) {
+            lv->monster_anim[i] = lv->num_switches;
+            lv->switches[lv->num_switches++] = (uint16_t)((m->y / 2) * lv->width + m->x / 2);
         }
     }
 
-    /* replacement groups: count, count tile bytes, count mode bytes */
-    for (i = 0; i < 4; i++) {
-        n = rd_u16(&r);
-        if (n > limits[i] || r.p + 2u * n > r.end) {
-            return PW_FALSE;                 /* "Bonus too big" */
+    // Replacement groups: a count, then that many tile bytes and mode bytes.
+    static const int group_limit[4] = { 16, 16, 16, 160 };
+    for (int g = 0; g < 4; g++) {
+        int n = read_word(&r);
+        if (n > group_limit[g] || r.end - r.p < 2 * n) {
+            return false;            // the original: "Bonus too big"
         }
-        lv->repl_count[i] = n;
-        memcpy(lv->repl_tile[i], r.p, n);
-        memcpy(lv->repl_mode[i], r.p + n, n);
-        r.p += 2u * n;
+        lv->repl_count[g] = n;
+        memcpy(lv->repl_tile[g], r.p, n);
+        memcpy(lv->repl_mode[g], r.p + n, n);
+        r.p += 2 * n;
     }
-    if (!rd_table(&r, &lv->num_breaks, lv->breaks, PW_MAX_BREAKS, 1)) return PW_FALSE;
 
-    cells = (pw_u32)lv->maxx * lv->maxy;
-    for (i = 0; i < 3; i++) {
-        lv->layer[i] = (pw_u8 *)pw_arena_alloc(cells);
+    if (!read_count(&r, &lv->num_breaks, PW_MAX_BREAKS)) return false;
+    for (int i = 0; i < lv->num_breaks; i++) {
+        lv->breaks[i] = (uint16_t)read_word(&r);
+    }
+
+    int cells = lv->width * lv->height;
+    for (int i = 0; i < 3; i++) {
+        lv->layer[i] = pw_arena_alloc(cells);
         if (lv->layer[i] == NULL) {
-            return PW_FALSE;
+            return false;
         }
-        rd_rle(&r, lv->layer[i], cells);
+        read_rle(&r, lv->layer[i], cells);
     }
-    lv->grid = (pw_u8 *)pw_arena_alloc(cells * 4u);
+    int grid_h = 2 * lv->height;
+    lv->grid = pw_arena_alloc(cells * 4);
     if (lv->grid == NULL) {
-        return PW_FALSE;
+        return false;
     }
-    for (i = 0; i < 2 * lv->maxx; i++) {
-        rd_rle(&r, lv->grid + (pw_u32)i * 2u * lv->maxy, 2u * lv->maxy);
+    for (int col = 0; col < 2 * lv->width; col++) {
+        read_rle(&r, lv->grid + col * grid_h, grid_h);
     }
     return r.ok;
 }

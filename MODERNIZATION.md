@@ -1,0 +1,220 @@
+# Modernization plan: readable C11, then Nintendo 64
+
+This plan turns the faithful port into code that reads well, without changing how the game plays, and then brings it to the Nintendo 64.
+
+**Order:** Windows first. Every step is checked on Windows (and in the headless test runner) before the next one starts. The N64 work begins only after the cleanup is done and Windows still plays exactly like the original.
+
+**Who does what**
+- **Claude:** the code changes, the headless tests, the Windows build checks, the N64 platform code.
+- **You:** playing the Windows build after each phase, and testing the N64 ROM in an emulator and on real hardware (EverDrive 64), with notes or screenshots of anything wrong.
+
+---
+
+## Ground rules
+
+1. **No change in behaviour.** Every cleanup step must leave the game playing the same, frame for frame. The recordings from Phase 0 prove this after each step.
+2. **Small steps.** One module (or one kind of change) per step, tested, then committed. If a recording changes, that step is undone or fixed before moving on.
+3. **Keep the reverse-engineering trail.** The EXE addresses (`0x266:0x13C6`, `DS:030A`) move out of the code into a notes file, `re/NOTES.md`, with a table from each function and variable name to its address in the original. Nothing is lost; the code just stops being cluttered.
+4. **Core stays portable.** `src/core` keeps no OS calls, no file I/O, no `malloc` during play, and reads data byte by byte (the N64 is big-endian, the PC little-endian).
+5. **Original data stays out of the repo**, as now.
+
+---
+
+## Phase 0: the safety net (before touching any code) - DONE
+
+The headless runner and `tools/compare_trace.py` already exist. This phase makes them a single, repeatable test.
+
+- Add a `--hash` option to the headless runner: print one checksum of the screen per frame (plus the trace line), instead of writing image files.
+- Record the "golden" results with the current code:
+  - all six demos (`%100`, `%110`, `%200`, ...), which play the game by themselves
+  - every level of the three episodes, started and left idle for a few seconds
+  - every cinematic
+  - the menus, help, ordering, high scores, mail, the cheats, the language switch and the festive mode
+- Add `tools/check.py`: runs everything above and compares it with the golden results; prints PASS, or the first frame that differs and in which test.
+- Add `check.bat` so it runs on Windows with a double-click.
+
+**Done when:** `check.bat` passes on Windows and here, and fails if one line of game logic is changed on purpose.
+
+**Status:** done. 99 tests, about 60,000 frames, under 10 seconds. Changing the points for a common pickup (100 to 99) fails 31 tests. Known gap: the 1000-point pickup is never collected by any test, so a change to its value alone would pass; tests are added as such gaps turn up.
+
+---
+
+## Phase 1: switch to C11 - DONE
+
+- Compile the core as C11 (`-std=c11`) with the same strict warnings, on MSYS2 GCC (Windows), GCC and Clang (here).
+- Replace `pw_types.h` with:
+  - standard types: plain `int` for ordinary numbers, and `<stdint.h>` (`uint8_t`, `int16_t`, ...) only where the size matters; no home-made type names
+  - `<stdbool.h>` `bool` instead of `pw_bool` / `PW_TRUE`
+- Rule for types: exact widths only where the size matters (file formats, data that mirrors the original's structs, hardware). Plain `int` for counters, indexes and maths.
+
+**Done when:** it builds with no warnings on all three compilers and `check.bat` passes.
+
+**Status:** done. The core builds as C11 with `-Wall -Wextra -pedantic -Wshadow -Wstrict-prototypes`, no warnings on GCC and Clang. As a first step the types became `u8`/`s16`/`u32`... and `bool`/`true`/`false` (from `pw_u8`, `pw_bool`, `PW_TRUE`): 1,244 renames, no other change. You then asked for no short type names, so phase 2 replaces them module by module with `int` and `<stdint.h>` types; `pw_types.h` drops them once the last module is done. `check.bat` passes, also under AddressSanitizer and UBSan (`PW_HEADLESS=<sanitizer build> python tools/check.py`). Choosing `int` over exact widths for counters is left to phase 2, module by module.
+
+---
+
+## Phase 2: make sense of each module - DONE
+
+Module by module, smallest and most independent first. For each one:
+
+1. **Name things.** Magic numbers become named constants or enums (`TILE_CAN`, `GRID_PICKUP_FIRST`, `MONSTER_TRUCK`), functions get names that say what they do (`touch_cells` → `player_touch_map_cells`), and variables lose their address-style names.
+2. **Group state.** Loose `static` globals move into a struct for that module (`Player`, `Level`, `Hud`, ...), passed by pointer.
+3. **Modern patterns.** Declarations where they are used, `//` comments, designated initialisers for tables, `static inline` helpers instead of macros, `switch` over enums, early returns instead of deep nesting, `const` wherever data is read-only.
+4. **Explain.** A short comment at the top of each file says what it does and how it fits; comments in the code explain why, not where it was in the EXE.
+5. **Move the addresses** to `re/NOTES.md`.
+6. Run `check.bat`, then commit.
+
+Order (lines today):
+
+| # | Module | Lines | What it is |
+|---|--------|------:|------------|
+| 1 | `pw_bytes`, `pw_arena`, `pw_spr`, `pw_keys` | ~180 | byte reading, memory, sprite files, key codes |
+| 2 | `pw_level` | 154 | level file parsing |
+| 3 | `pw_gfx`, `pw_font` | 450 | drawing, tiles, text |
+| 4 | `pw_audio`, `pw_music` | 485 | sound effects, music |
+| 5 | `pw_lang`, `pw_festive` | 800 | translation, Christmas version |
+| 6 | `pw_platforms` | 284 | moving platforms |
+| 7 | `pw_items` | 382 | pickups, keys, doors, hazards, warps |
+| 8 | `pw_player` | 355 | player movement and animation |
+| 9 | `pw_monsters` | 781 | monsters and trucks |
+| 10 | `pw_world` | 509 | loading a level and drawing the map |
+| 11 | `pw_ui` | 374 | menus, message boxes, text windows |
+| 12 | `pw_cine` | 897 | the cinematic script player |
+
+After each module you get a short summary of what changed. Play the Windows build after modules 8, 9 and 12, the ones that change how the game feels if something slips.
+
+**Done when:** all of the above read cleanly, have no EXE addresses in the code, and `check.bat` passes.
+
+**Status:** done. All twelve groups are cleaned up, and no code uses the short type names any more (`pw_types.h` now holds only the screen size, palette size and button bits). Along the way:
+- The tests grew from 99 to 185 and now also check sound and music (a checksum of each frame's samples and MIDI messages). New tests: every level with all moving platforms started (a test hook, `p`), every level in a combat run (ammo from the cheat, rapid fire both ways, a long wait), and the level viewer. Each new set was recorded with the old code of the module it covers, then the new code was checked against it.
+- Level tables have named fields (`monsters[i].x`, `width`/`height`, `exit_x`/`exit_y`, which the old code called `unknown_9/10`).
+- `pw_tiles.h` names object tiles and sheet cells; `pw_level.h` names grid values and cell draw modes; monster types and states, opcodes of the cinematic player and button bits are enums.
+- Values that wrap in the original keep their exact width: a monster's move counter (16 bits) and the vegetables' positions (bytes).
+- The Santa suit, switched off and so outside the tests, was checked separately by forcing it on in the old and new code: identical frames.
+- Addresses from the original are in `re/NOTES.md`.
+
+Known gaps in the tests, found by breaking rules on purpose (the test still passed):
+- the blink time after touching a hazard, and riding a moving platform;
+- the exit door's reach, and a warp whose two ends are the same place (no level has one);
+- a fainted pickle getting up (about 5,400 frames), the bonus for the last mail machine, a rare drift case;
+- an animation that repeats forever in a cinematic;
+- the 1000-point pickup.
+They are worth a playtest; new tests can be added for any of them.
+
+---
+
+## Phase 3: split `pw_play.c` - DONE (playtest pending)
+
+`pw_play.c` (2,050 lines) held most of the game flow. It is now:
+
+| File | Lines | Contents |
+|------|------:|----------|
+| `pw_play.c` | ~140 | start-up and the 120 Hz tick: picks a cinematic, a window, a warp, a door, a restart, the finale fall, or a game frame |
+| `pw_play_level.c` | ~310 | starting a level, one frame of play, finishing, the warp flash, dying, the PW3 finale |
+| `pw_play_modal.c` | ~280 | message boxes, bubbles, text windows, yes/no, name entry |
+| `pw_play_menu.c` | ~430 | main menu, Game options, language, redefine keys, help and the long texts |
+| `pw_play_save.c` | ~180 | `CONFIG.PW1`, saved games, high scores (all through `Platform_FileRead`/`FileWrite`, which the N64 maps to EEPROM) |
+| `pw_play_cheat.c` | ~60 | E-L-M and A-R-C |
+| `pw_play_cine.c` | ~330 | cinematics, demos, the attract loop |
+| `pw_play_draw.c` | ~130 | the score popup, the HUD keys, drawing the screen |
+| `pw_play_debug.c` | ~110 | the `--debug` level-skip keys (F9 back, F10 on) and the test hooks |
+| `pw_play_internal.h` | ~200 | the shared state (`pw_game game`, one struct instead of 91 file-level variables) and the functions the files call in each other (`game_` names) |
+
+How it was done: first all the file-level variables went into the `pw_game` struct with nothing moved (tests pass), then the functions moved out by topic with a script (tests pass, and the old single-file build gives the same results on every test). Comments are `//`; the original addresses went to `re/NOTES.md`.
+
+Not done, on purpose: turning the tick's checks into one state `enum`. The checks are already one ordered list at the top of `pw_play_tick()`, and most of the flags belong to other modules (a door opening or a warp is `pw_items` state), so an enum would duplicate them.
+
+New tests: `debug_skip` (the level-skip keys) and `save_restore` (two runs of the game sharing a folder: save, restore, quit with a high score, then restore and add a second score). `check.py` can now run a test as several runs of the game. Known gaps: no test reads mail from a restored game or checks the restored best level.
+
+**Done when:** no file over ~600 lines (yes), `check.bat` passes (yes), and you have played a full episode on Windows (your turn).
+
+----------|----------|
+| `game_flow.c` | the main state machine: title, menus, playing, cinematics, game over |
+| `level_play.c` | one frame of play: input, update, collisions, finishing a level |
+| `hud.c` | the status bar: score, carrots, keys, Fruit/SaladShooter |
+| `menus.c` | main menu, options, language, redefine keys, joystick setup |
+| `cheats.c` | E-L-M and A-R-C |
+| `save.c` | saved games, high scores and `CONFIG.PW1` (behind a small interface the N64 implements with EEPROM) |
+| `debug.c` | debug hooks, plus the level-skip keys (F9/F10, only with `--debug`) |
+
+Each state becomes an `enum` with one function per state, rather than flags spread across the file.
+
+**Done when:** no file over ~600 lines, `check.bat` passes, and you have played a full episode on Windows.
+
+---
+
+## Phase 4: ready the core for the N64 - DONE except the big-endian run
+
+Results (measured with the headless runner, which now has `--mem`):
+
+- **Memory.** The level arena never holds more than 386 KB (level 28, and the Language menu), over every test, so it shrank from 2 MB to 512 KB. All the core's fixed memory (arena, cinematic pages, sounds, music, texts, game state) is now 1.57 MB, and its code about 100 KB on the PC. With two 320x240 16-bit frame buffers (300 KB) and the N64 libraries and audio heap, that fits the 4 MB console with room to spare: no Expansion Pak needed. The level viewer (85 KB) can stay out of the N64 build.
+- **Data access.** The core reaches the pak only through the `Platform_Asset*` / `Platform_LoadAsset` calls, which copy into the core's own buffers, so the N64 can DMA each asset from ROM. Saves, high scores and settings go through `Platform_FileRead` / `Platform_FileWrite` only.
+- **Screen, timing, input.** Already as planned: a 320x200 8-bit frame plus palette, `Platform_TicksDue()` for the 120 Hz tick, and `PW_BTN_*` buttons.
+- **Floating point.** None in the game logic. `pw_audio.c` uses `double` twice to work out sound timing; the N64 has an FPU and will play sound its own way.
+- **Byte order.** Every multi-byte read and write of game data goes through the `pw_read_*_le` / `pw_write_*_le` helpers (checked: no pointer casts, unions or `memcpy` into wider types). The test runner's sound checksum now reads samples as little-endian bytes, so a big-endian machine gives the same checksums. **Not yet run:** this workspace has no MIPS compiler or QEMU and can't install one, so the big-endian test run waits for the N64 toolchain.
+
+**Done when:** `check.bat` passes (yes), peak memory fits the budget (yes), and the big-endian test run matches (waiting for a MIPS toolchain).
+
+---
+
+## Phase 5: the N64 port
+
+Same repo; a new platform folder and build:
+
+```
+src/platform/n64/      platform_n64.c, gfx, audio, input, save, rtc
+n64/Makefile           builds pickle.z64
+n64/spec               ROM layout (code, then pw.pak as raw data)
+```
+
+- **Toolchain:** modern GCC (mips64-elf, the ModernSDK setup) with libultra and NuSystem, as in Bow and Arrow 64, compiling C11 with `-mabi=32`.
+- **Graphics:** convert the 8-bit frame to 16-bit through the palette each frame, into NuSystem's frame buffers.
+- **Sound:** sound effects through the N64 audio library; the XMIDI music converted to MIDI at build time for the sequence player.
+- **Controller:** stick and D-pad move, A jumps, B throws, Start is the menu, C-up/C-down look up/down, Z is Enter (doors and the exit).
+- **Saves:** everything in the cartridge EEPROM, no Controller Pak. Today's save data is 9 saved games (37 bytes each), the high scores (140 bytes) and the settings (13 bytes): 486 bytes, or 520 once each is rounded up to EEPROM's 8-byte blocks. That is just over the 4 Kbit EEPROM (512 bytes), so the ROM uses the 16 Kbit EEPROM (2 KB), which the EverDrive 64 and emulators support. The save layout gets a small header with a version number and a checksum, so a blank or damaged EEPROM is detected and reset.
+- **Christmas date:** from the EverDrive 64 real-time clock when there is one; otherwise off, or a menu switch.
+- **ROM:** the pak is placed in the ROM after the code and read by DMA, one asset at a time.
+
+Order:
+
+1. Boots and shows the title screen.
+2. Menus work with the controller.
+3. Level 1 plays (graphics, controls, collisions).
+4. Sound effects, then music.
+5. All levels and cinematics.
+6. Saving and loading.
+7. Festive mode and the RTC.
+
+---
+
+## Phase 6: N64 testing (with you)
+
+For each step of Phase 5 you get a ROM and a short checklist. Test in this order:
+
+1. **Ares** (an accurate N64 emulator).
+2. **Real hardware** through the EverDrive 64.
+
+The checklist for each ROM covers:
+- does it boot, and how long it takes
+- are the colours, picture and centring right (NTSC and PAL if you have both)
+- does it run at full speed, with no slowdown in busy levels
+- do the controls feel right
+- sound and music
+- saving and loading to EEPROM, after switching the console off
+- with and without the Expansion Pak
+
+Report what you see (photos of the TV are fine). Fixes go back through Windows first when they touch the core, so `check.bat` keeps passing.
+
+**Done when:** all three episodes are finished on real hardware with no differences from the Windows version except the controls and saving.
+
+---
+
+## Risks
+
+| Risk | What we do |
+|------|-----------|
+| A cleanup step changes gameplay without anyone noticing | Phase 0 recordings checked after every step |
+| The N64 runs out of memory | Phase 4 budget; level-at-a-time loading; the Expansion Pak as an optional extra |
+| Slow on the N64 (palette conversion every frame) | Only redraw changed parts, or use the RDP to do the conversion |
+| Byte-order bugs only on the N64 | Big-endian test runs in Phase 4 |
+| Music sounds different | Compare against the Windows build track by track |

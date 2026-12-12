@@ -1,100 +1,129 @@
-/*
- * pw_audio.c - see pw_audio.h.
- */
+// pw_audio.c - sound effects (see pw_audio.h).
 #include <string.h>
 #include "pw_audio.h"
 #include "pw_bytes.h"
 #include "../platform/platform.h"
 
-#define BANK_MAX      8192
-#define SAMPLES_MAX   (64u * 1024u)
-#define SAMPLE_RATE   8000
-#define PIT_HZ        1193182L
-#define SPK_VOLUME    5000
-#define PCM_VOLUME    160      /* (u8 - 128) * this */
+enum {
+    BANK_MAX        = 8192,
+    SAMPLES_MAX     = 64 * 1024,     // all samples of an episode together
+    SAMPLE_MAX      = 0x7D00,        // the original skips samples this big or bigger
+    SAMPLE_RATE     = 8000,
+    FIRST_SPEAKER   = 19,            // sounds 1..18 can be samples; above that, speaker only
+    BANK_SOUNDS_MAX = 23,            // the original reads at most 23 bank entries
+    SPEAKER_VOLUME  = 5000,
+    SAMPLE_VOLUME   = 160,           // (sample - 128) * this
+};
 
-static pw_u8  s_bank[BANK_MAX];
-static pw_u32 s_bank_len;
-static pw_u8  s_pcm[SAMPLES_MAX];
-static pw_u32 s_pcm_off[PW_AUDIO_MAX_SFX];
-static pw_u32 s_pcm_len[PW_AUDIO_MAX_SFX];
-static pw_u8  s_prio[PW_AUDIO_MAX_SFX];
-static int    s_bank_count;
-static pw_bool s_on = PW_TRUE;
+#define PC_TIMER_HZ 1193182L         // the PC's programmable timer
+#define TICK_DIVISOR 9941.0          // the game's timer tick: 1193182 / 9941 = 120 Hz
 
-/* digitized voice */
-static int    s_dig_id;           /* 0 = idle */
-static pw_u32 s_dig_pos;          /* 16.16 position in samples */
-static int    s_dig_prio;         /* DS:6B6A */
+// The speaker bank: "SND" header (16 bytes, sound count at byte 8), then 16
+// bytes per sound: offset of its tone list (16 bits), priority (byte 2), ...
+enum { BANK_HEADER = 16, BANK_ENTRY = 16 };
+#define TONE_HOLD 0xFFFE
+#define TONE_END  0xFFFF
 
-/* speaker voice */
-static pw_u32 s_spk_off;          /* byte offset of the next tick in the bank; 0 = idle */
-static pw_u32 s_spk_tick_pos;     /* 16.16 output samples into the current tick */
-static pw_u16 s_spk_div;
-static pw_u32 s_spk_phase;        /* 16.16 square-wave phase */
+static uint8_t  s_bank[BANK_MAX];
+static int      s_bank_len;
+static int      s_bank_count;
+static uint8_t  s_samples[SAMPLES_MAX];
+static int      s_sample_start[PW_AUDIO_MAX_SFX];
+static int      s_sample_len[PW_AUDIO_MAX_SFX];   // 0: no sample for this sound
+static uint8_t  s_priority[PW_AUDIO_MAX_SFX];
+static bool     s_on = true;
+
+// The digitized sound playing now.
+static int      s_sample_id;                      // 0 = none
+static uint32_t s_sample_pos;                     // position in samples, 16.16 fixed point
+static int      s_playing_priority;
+
+// The speaker sound playing now.
+static int      s_tone_offset;                    // next tone in the bank; 0 = none
+static uint32_t s_tick_pos;                       // output samples into the current tick, 16.16
+static uint16_t s_divisor;                        // the current tone
+static uint32_t s_wave_phase;                     // square wave position, 16.16
+
+static void asset_name(char *out, int size, const char *prefix, const char *kind, int number)
+{
+    out[0] = '\0';
+    pw_str_append(out, prefix, size);
+    pw_str_append(out, kind, size);
+    if (number > 0) {
+        pw_str_append_int(out, number, size);
+    }
+}
+
+static void load_bank(const char *prefix)
+{
+    char name[32];
+
+    asset_name(name, sizeof(name), prefix, "8", 0);
+    int idx = Platform_AssetFind(name);
+    if (idx < 0 || Platform_AssetSize(idx) > BANK_MAX) {
+        return;
+    }
+    s_bank_len = (int)Platform_LoadAsset(idx, s_bank, BANK_MAX);
+    if (s_bank_len < BANK_HEADER || memcmp(s_bank, "SND", 4) != 0) {
+        s_bank_len = 0;
+        return;
+    }
+    s_bank_count = pw_read_u16_le(s_bank + 8);
+    if (s_bank_count > BANK_SOUNDS_MAX) {
+        s_bank_count = BANK_SOUNDS_MAX;
+    }
+    for (int i = 0; i < s_bank_count; i++) {
+        s_priority[i + 1] = s_bank[BANK_HEADER + BANK_ENTRY * i + 2];
+    }
+}
+
+static void load_samples(const char *prefix)
+{
+    char name[32];
+    int used = 0;
+
+    for (int id = 1; id < FIRST_SPEAKER; id++) {
+        s_sample_len[id] = 0;
+        asset_name(name, sizeof(name), prefix, "X", id);
+        int idx = Platform_AssetFind(name);
+        if (idx < 0) {
+            continue;
+        }
+        int len = (int)Platform_AssetSize(idx);
+        if (len >= SAMPLE_MAX || used + len > SAMPLES_MAX) {
+            continue;
+        }
+        s_sample_start[id] = used;
+        s_sample_len[id] = (int)Platform_LoadAsset(idx, s_samples + used, len);
+        used += s_sample_len[id];
+    }
+}
 
 void pw_audio_load(int episode)
 {
-    char name[32];
-    int idx;
-    int i;
-    pw_u32 used;
-    pw_u32 len;
-    const char *mis = episode == 1 ? "PW1.MIS/PW1." : "PW.MIS/PW.";
+    const char *prefix = episode == 1 ? "PW1.MIS/PW1." : "PW.MIS/PW.";
 
-    s_dig_id = 0;
-    s_spk_off = 0;
+    s_sample_id = 0;
+    s_tone_offset = 0;
     s_bank_len = 0;
     s_bank_count = 0;
-    memset(s_prio, 0, sizeof(s_prio));
+    memset(s_priority, 0, sizeof(s_priority));
 
-    /* f_06100: the PC speaker bank (".8") */
-    name[0] = '\0';
-    pw_strcat(name, mis, sizeof(name));
-    pw_strcat(name, "8", sizeof(name));
-    idx = Platform_AssetFind(name);
-    if (idx >= 0 && Platform_AssetSize(idx) <= BANK_MAX) {
-        s_bank_len = Platform_LoadAsset(idx, s_bank, BANK_MAX);
-        if (s_bank_len >= 16 && memcmp(s_bank, "SND", 4) == 0) {
-            s_bank_count = pw_read_u16_le(s_bank + 8);
-            if (s_bank_count > 23) s_bank_count = 23;          /* loader reads 0x17 */
-            for (i = 0; i < s_bank_count; i++) {
-                s_prio[i + 1] = s_bank[16 + 16 * i + 2];
-            }
-        } else {
-            s_bank_len = 0;
-        }
-    }
-    s_prio[1] = 5;                                             /* 0x47CC */
-
-    /* f_04623: samples X1..X18 */
-    used = 0;
-    for (i = 1; i < 19; i++) {
-        s_pcm_len[i] = 0;
-        name[0] = '\0';
-        pw_strcat(name, mis, sizeof(name));
-        pw_strcat(name, "X", sizeof(name));
-        pw_strcat_int(name, i, sizeof(name));
-        idx = Platform_AssetFind(name);
-        if (idx < 0) continue;
-        len = Platform_AssetSize(idx);
-        if (len >= 0x7D00 || used + len > SAMPLES_MAX) continue;  /* size limit as in 0x46D6 */
-        s_pcm_off[i] = used;
-        s_pcm_len[i] = Platform_LoadAsset(idx, s_pcm + used, len);
-        used += s_pcm_len[i];
-    }
+    load_bank(prefix);
+    s_priority[1] = 5;
+    load_samples(prefix);
 }
 
-void pw_audio_enable(pw_bool on)
+void pw_audio_enable(bool on)
 {
     s_on = on;
     if (!on) {
-        s_dig_id = 0;
-        s_spk_off = 0;
+        s_sample_id = 0;
+        s_tone_offset = 0;
     }
 }
 
-pw_bool pw_audio_enabled(void)
+bool pw_audio_enabled(void)
 {
     return s_on;
 }
@@ -105,97 +134,86 @@ void pw_audio_play(int id)
         return;
     }
     if (id == -1) {
-        s_dig_id = 0;
-        s_dig_prio = 0;
+        s_sample_id = 0;
+        s_playing_priority = 0;
         return;
     }
     if (id <= 0 || id >= PW_AUDIO_MAX_SFX) {
         return;
     }
-    if (s_pcm_len[id] != 0 && id < 19) {
-        /* 0xE15F: a playing sound of higher priority wins */
-        if (s_dig_id != 0 && s_prio[id] < s_dig_prio) {
-            return;
+    if (id < FIRST_SPEAKER && s_sample_len[id] != 0) {
+        if (s_sample_id != 0 && s_priority[id] < s_playing_priority) {
+            return;                  // a more important sound is playing
         }
-        s_dig_id = id;
-        s_dig_pos = 0;
-        s_dig_prio = s_prio[id];
+        s_sample_id = id;
+        s_sample_pos = 0;
+        s_playing_priority = s_priority[id];
         return;
     }
-    /* 0xE197: PC speaker */
-    if (id - 1 < s_bank_count) {
-        s_dig_prio = s_prio[id];
-        s_spk_off = (pw_u32)(pw_read_u16_le(s_bank + 16 + 16 * (id - 1)) & ~1u);
-        s_spk_tick_pos = 0;
-        s_spk_div = 0;
+    if (id - 1 < s_bank_count) {     // no sample: the speaker version
+        s_playing_priority = s_priority[id];
+        s_tone_offset = pw_read_u16_le(s_bank + BANK_HEADER + BANK_ENTRY * (id - 1)) & ~1;
+        s_tick_pos = 0;
+        s_divisor = 0;
     }
 }
 
+// Next output sample of the speaker sound: a square wave at the current tone.
 static int speaker_sample(int rate)
 {
-    pw_u32 tick_len;
-    pw_u16 v;
-    pw_u32 freq;
-
-    if (s_spk_off == 0) {
+    if (s_tone_offset == 0) {
         return 0;
     }
-    /* one bank word per timer tick (1193182 / 9941 Hz) */
-    tick_len = (pw_u32)(((double)rate * 9941.0 / 1193182.0) * 65536.0);
-    if (s_spk_tick_pos == 0) {
-        if (s_spk_off + 1 >= s_bank_len) {
-            s_spk_off = 0;
+    uint32_t tick_len = (uint32_t)(((double)rate * TICK_DIVISOR / PC_TIMER_HZ) * 65536.0);
+    if (s_tick_pos == 0) {           // start of a tick: read its tone
+        if (s_tone_offset + 1 >= s_bank_len) {
+            s_tone_offset = 0;
             return 0;
         }
-        v = pw_read_u16_le(s_bank + s_spk_off);
-        if (v == 0xFFFF) {
-            s_spk_off = 0;
+        uint16_t tone = pw_read_u16_le(s_bank + s_tone_offset);
+        if (tone == TONE_END) {
+            s_tone_offset = 0;
             return 0;
         }
-        if (v != 0xFFFE) {
-            s_spk_div = v;
+        if (tone != TONE_HOLD) {
+            s_divisor = tone;
         }
     }
-    s_spk_tick_pos += 65536u;
-    if (s_spk_tick_pos >= tick_len) {
-        s_spk_tick_pos = 0;
-        s_spk_off += 2;
+    s_tick_pos += 65536u;
+    if (s_tick_pos >= tick_len) {
+        s_tick_pos = 0;
+        s_tone_offset += 2;
     }
-    if (s_spk_div == 0) {
+    if (s_divisor == 0) {
         return 0;
     }
-    freq = (pw_u32)(PIT_HZ / s_spk_div);
-    s_spk_phase += (pw_u32)(((double)freq / rate) * 65536.0);
-    return (s_spk_phase & 0x8000u) ? SPK_VOLUME : -SPK_VOLUME;
+    uint32_t freq = (uint32_t)(PC_TIMER_HZ / s_divisor);
+    s_wave_phase += (uint32_t)(((double)freq / rate) * 65536.0);
+    return (s_wave_phase & 0x8000u) ? SPEAKER_VOLUME : -SPEAKER_VOLUME;
 }
 
+// Next output sample of the digitized sound, resampled from 8000 Hz.
 static int digital_sample(int rate)
 {
-    pw_u32 i;
-    int v;
-
-    if (s_dig_id == 0) {
+    if (s_sample_id == 0) {
         return 0;
     }
-    i = s_dig_pos >> 16;
-    if (i >= s_pcm_len[s_dig_id]) {
-        s_dig_id = 0;
+    uint32_t i = s_sample_pos >> 16;
+    if (i >= (uint32_t)s_sample_len[s_sample_id]) {
+        s_sample_id = 0;
         return 0;
     }
-    v = ((int)s_pcm[s_pcm_off[s_dig_id] + i] - 128) * PCM_VOLUME;
-    s_dig_pos += (pw_u32)(SAMPLE_RATE * 65536.0 / rate);
+    int v = ((int)s_samples[s_sample_start[s_sample_id] + i] - 128) * SAMPLE_VOLUME;
+    s_sample_pos += (uint32_t)(SAMPLE_RATE * 65536.0 / rate);
     return v;
 }
 
-void pw_audio_render(pw_s16 *out, int n, int rate)
+void pw_audio_render(int16_t *out, int n, int rate)
 {
-    int i;
-    long v;
-
-    for (i = 0; i < n; i++) {
-        v = (long)speaker_sample(rate) + digital_sample(rate);
+    for (int i = 0; i < n; i++) {
+        long v = (long)speaker_sample(rate) + digital_sample(rate);
         if (v > 32767) v = 32767;
         if (v < -32768) v = -32768;
-        out[i] = (pw_s16)v;
+        out[i] = (int16_t)v;
     }
 }

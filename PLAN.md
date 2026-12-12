@@ -38,7 +38,7 @@ human or agent, reads this first, then the newest entries in `JOURNAL.md`.
 ```
 
 ### Core rules (from the original Prompt.txt, adjusted)
-1. **C89 for `/src/core/`**: declarations at the top of blocks, no VLAs, no designated initialisers, no `//` comments in core.
+1. **C11 for `/src/core/`** (was C89 until the cleanup, see MODERNIZATION.md): no OS calls, no file I/O, no VLAs, data read byte by byte. Checked with gcc and clang `-std=c11 -pedantic -Wall -Wextra -Wshadow -Wstrict-prototypes -Werror`.
    (The KMC GCC used for Bow and Arrow 64 accepts `//`, but `/* */` keeps core strictly portable.) Platform files may use modern C.
 2. **Fixed-width types** `pw_u8 … pw_s32` in `pw_types.h`, mapped to libultra types on N64 and `<stdint.h>` elsewhere.
 3. **No struct casting over byte buffers.** All file data goes through `pw_read_u16_le()` etc. (The N64 is big-endian and faults on unaligned reads.)

@@ -23,12 +23,12 @@ int Platform_TicksDue(void);
 
 /* ---- Video --------------------------------------------------------------
  * fb: 320x200 colour indices. palette: 768 bytes of 6-bit VGA values. */
-void Platform_Present(const pw_u8 *fb, const pw_u8 *palette);
+void Platform_Present(const uint8_t *fb, const uint8_t *palette);
 void Platform_SetCaption(const char *text);   /* may do nothing (N64) */
 
 /* ---- Input -------------------------------------------------------------- */
-pw_u32 Platform_GetInput(void);   /* PW_BTN_* bitmask of buttons held now */
-pw_bool Platform_ShouldQuit(void);
+uint32_t Platform_GetInput(void);   /* PW_BTN_* bitmask of buttons held now */
+bool Platform_ShouldQuit(void);
 
 /* ---- Assets -------------------------------------------------------------
  * Assets live in a pack built by tools/build_pak.py. Names look like
@@ -36,24 +36,24 @@ pw_bool Platform_ShouldQuit(void);
 int Platform_AssetCount(void);
 const char *Platform_AssetName(int index);
 int Platform_AssetFind(const char *name);                 /* -1 if missing */
-pw_u32 Platform_AssetSize(int index);
+uint32_t Platform_AssetSize(int index);
 /* Copies the asset into dst (up to max_size bytes). Returns bytes copied. */
-pw_u32 Platform_LoadAsset(int index, void *dst, pw_u32 max_size);
+uint32_t Platform_LoadAsset(int index, void *dst, uint32_t max_size);
 
 /* ---- Audio (stubs for now) ---------------------------------------------- */
 /* Audio: the platform pulls samples with pw_audio_render() from its audio
  * thread; the core brackets its calls into pw_audio with this lock. */
-void Platform_AudioLock(pw_bool lock);
+void Platform_AudioLock(bool lock);
 
 /* One MIDI short message: status | data1 << 8 | data2 << 16 (General MIDI).
  * Called from the game thread at the 120 Hz tick rate. */
-void Platform_MidiOut(pw_u32 msg);
+void Platform_MidiOut(uint32_t msg);
 
 /* ---- Files the game writes (saves, high scores, config) ------------------ */
 /* `name` is the original DOS name, e.g. "SAVE3.PW1", "HIGH.PW1".
  * Read returns bytes read (0 = missing). */
-pw_bool Platform_FileWrite(const char *name, const void *buf, pw_u32 len);
-pw_u32  Platform_FileRead(const char *name, void *buf, pw_u32 max_len);
+bool Platform_FileWrite(const char *name, const void *buf, uint32_t len);
+uint32_t  Platform_FileRead(const char *name, void *buf, uint32_t max_len);
 
 /* ---- Typed characters (name entry) --------------------------------------- */
 /* Next typed character: printable ASCII, 8 = backspace, 13 = Enter,
@@ -64,7 +64,7 @@ int Platform_GetChar(void);
 /* Keys are named by their PC (set 1) scan codes, as the original's key table
  * DS:92E4 + scancode: 0x1E = A, 0x13 = R, 0x2E = C, 0x12 = E, 0x26 = L,
  * 0x32 = M, 0x48 = Up, 0x39 = Space, ... (pw_keys.h). */
-pw_bool Platform_KeyHeld(int scan);
+bool Platform_KeyHeld(int scan);
 
 /* Next key pressed as a scan code, or 0 when none is waiting. */
 int Platform_GetScan(void);
@@ -76,12 +76,12 @@ int Platform_GetScan(void);
 int Platform_GetMonth(void);
 
 /* Any changing number (time based), for choices like Santa or the hat. */
-pw_u32 Platform_Seed(void);
+uint32_t Platform_Seed(void);
 
 /* ---- Joystick ------------------------------------------------------------ */
 /* The first game controller / joystick as PW_BTN_* bits (stick or d-pad =
  * LEFT/RIGHT/UP/DOWN with a 50 % dead zone like the original, first button =
  * JUMP, second = FIRE, Start = ENTER, Back = ESCAPE), 0 if there is none. */
-pw_u32 Platform_Joystick(void);
+uint32_t Platform_Joystick(void);
 
 #endif /* PW_PLATFORM_H */

@@ -10,45 +10,45 @@
 #define PAK_NAME_LEN 32
 #define PAK_ENTRY_LEN (PAK_NAME_LEN + 8)
 
-static pw_u8 *s_data = NULL;
-static pw_u32 s_len = 0;
+static uint8_t *s_data = NULL;
+static uint32_t s_len = 0;
 static int    s_count = 0;
 static char   s_names[1024][PAK_NAME_LEN];
 
-pw_bool pak_open_file(const char *path)
+bool pak_open_file(const char *path)
 {
     FILE *f;
     long len;
     int i;
-    const pw_u8 *e;
+    const uint8_t *e;
 
     f = fopen(path, "rb");
     if (f == NULL) {
         fprintf(stderr, "Cannot open %s\n"
                         "Build it first:  python tools/build_pak.py <your Pickle Wars folder>\n", path);
-        return PW_FALSE;
+        return false;
     }
     fseek(f, 0, SEEK_END);
     len = ftell(f);
     fseek(f, 0, SEEK_SET);
-    s_data = (pw_u8 *)malloc((size_t)len);
+    s_data = (uint8_t *)malloc((size_t)len);
     if (s_data == NULL || fread(s_data, 1, (size_t)len, f) != (size_t)len) {
         fclose(f);
         fprintf(stderr, "Cannot read %s\n", path);
-        return PW_FALSE;
+        return false;
     }
     fclose(f);
-    s_len = (pw_u32)len;
+    s_len = (uint32_t)len;
 
     if (s_len < 12 || memcmp(s_data, "PWPK", 4) != 0 || pw_read_u32_le(s_data + 4) != 1) {
         fprintf(stderr, "%s is not a version 1 pw.pak\n", path);
-        return PW_FALSE;
+        return false;
     }
     s_count = (int)pw_read_u32_le(s_data + 8);
     if (s_count > (int)(sizeof(s_names) / sizeof(s_names[0])) ||
-        12u + (pw_u32)s_count * PAK_ENTRY_LEN > s_len) {
+        12u + (uint32_t)s_count * PAK_ENTRY_LEN > s_len) {
         fprintf(stderr, "%s: bad entry count\n", path);
-        return PW_FALSE;
+        return false;
     }
     for (i = 0; i < s_count; i++) {
         e = s_data + 12 + i * PAK_ENTRY_LEN;
@@ -56,10 +56,10 @@ pw_bool pak_open_file(const char *path)
         s_names[i][PAK_NAME_LEN - 1] = '\0';
         if (pw_read_u32_le(e + PAK_NAME_LEN) + pw_read_u32_le(e + PAK_NAME_LEN + 4) > s_len) {
             fprintf(stderr, "%s: entry %d out of range\n", path, i);
-            return PW_FALSE;
+            return false;
         }
     }
-    return PW_TRUE;
+    return true;
 }
 
 void pak_close(void)
@@ -84,14 +84,14 @@ int pak_find(const char *name)
 {
     int i;
     for (i = 0; i < s_count; i++) {
-        if (pw_strcmp(s_names[i], name) == 0) {
+        if (pw_str_equal(s_names[i], name)) {
             return i;
         }
     }
     return -1;
 }
 
-pw_u32 pak_size(int index)
+uint32_t pak_size(int index)
 {
     if (index < 0 || index >= s_count) {
         return 0;
@@ -99,10 +99,10 @@ pw_u32 pak_size(int index)
     return pw_read_u32_le(s_data + 12 + index * PAK_ENTRY_LEN + PAK_NAME_LEN + 4);
 }
 
-pw_u32 pak_load(int index, void *dst, pw_u32 max_size)
+uint32_t pak_load(int index, void *dst, uint32_t max_size)
 {
-    const pw_u8 *e;
-    pw_u32 size;
+    const uint8_t *e;
+    uint32_t size;
     if (index < 0 || index >= s_count) {
         return 0;
     }

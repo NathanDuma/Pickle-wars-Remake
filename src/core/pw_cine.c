@@ -1,9 +1,9 @@
-/*
- * pw_cine.c - see pw_cine.h. Port of the interpreter f_08C10 (PW1.EXE) and
- * the helpers it calls: the rain wipe f_0A3DC, palette cycling f_06BE1,
- * palette loading f_06EB4, and the page/blit primitives of the graphics
- * library. Original addresses are given per opcode.
- */
+// pw_cine.c - the cinematic player (see pw_cine.h).
+//
+// A script is a list of opcodes (one byte each) followed by their arguments
+// (signed bytes and 16-bit words). run() carries out opcodes until one has
+// to wait (a pause, a key, an animation, the wipe); pw_cine_tick() then
+// advances that one tick at a time and resumes the script when it is done.
 #include <string.h>
 #include "pw_cine.h"
 #include "pw_bytes.h"
@@ -23,66 +23,95 @@
 
 #define ESC_KEYS     (PW_BTN_ESCAPE | PW_BTN_QUIT)
 
-/* ---------------------------------------------------------------- state */
-static pw_u8   s_page[PAGES][PAGE_BYTES];
-static pw_u8   s_pool[POOL_BYTES];
-static pw_u32  s_pool_used;
-static struct { pw_u32 off; int w, h; } s_slot[MAX_SLOTS];
+// ---- state
+static uint8_t   s_page[PAGES][PAGE_BYTES];
+static uint8_t   s_pool[POOL_BYTES];
+static uint32_t  s_pool_used;
+static struct { uint32_t off; int w, h; } s_slot[MAX_SLOTS];
 
-static pw_u8   s_script[SCRIPT_MAX];
-static pw_u32  s_len;
-static pw_u32  s_pc;
+static uint8_t   s_script[SCRIPT_MAX];
+static uint32_t  s_len;
+static uint32_t  s_pc;
 static int     s_episode;
 
-static pw_u8   s_sprbuf[SPR_MAX];
-static pw_u8   s_tmp[PAGE_BYTES];
-static pw_u8   s_fontdata[2048];
+static uint8_t   s_sprbuf[SPR_MAX];
+static uint8_t   s_tmp[PAGE_BYTES];
+static uint8_t   s_fontdata[2048];
 static pw_font s_font;
 
 static int     s_active;
 static int     s_visual;
-static int     s_clip_x1, s_clip_x2, s_clip_y1, s_clip_y2;   /* DS:40E0, 40DE, 40E4, 40E2 */
+static int     s_clip_x1, s_clip_x2, s_clip_y1, s_clip_y2;   // where put_image may draw
 static int     s_colour;
 
-static pw_u8   s_pal[PW_PALETTE_BYTES];        /* DS:8FB0: the loaded palette */
-static pw_u8   s_dac[PW_PALETTE_BYTES];        /* what is on screen          */
+static uint8_t   s_pal[PW_PALETTE_BYTES];        // the palette loaded by the script
+static uint8_t   s_dac[PW_PALETTE_BYTES];        // the palette on screen (after cycling)
 
-/* palette cycling (f_06BE1): three slots */
+// palette cycling: up to three ranges of colours rotating
 static struct {
-    pw_bool on;
+    bool on;
     int start, count, step, off, last;
 } s_cyc[3];
-static int     s_cyc_speed = 4;                /* DS:8F70 */
-static pw_bool s_cycling;                       /* [bp-0x32] */
-static int     s_cyc_a, s_cyc_b;                /* [bp-0x30], [bp-0x2e] */
+static int     s_cyc_speed = 4;                // ticks between cycling steps
+static bool s_cycling;                       // cycling runs during waits
+static int     s_cyc_a, s_cyc_b;
 
-static pw_u32  s_ticks;                         /* DS:00A8 */
-static pw_u32  s_ticks_aa;                      /* DS:00AA */
-static pw_u32  s_seed = 1;                      /* Turbo C rand() */
+static uint32_t  s_ticks;                         // ticks since the current step began
+static uint32_t  s_ticks_aa;                      // ticks since start (for cycling)
+static uint32_t  s_seed = 1;                      // Turbo C rand() state, for the wipe
 static int     s_music_file = -1;
 
-/* the blocking operation in progress */
-enum { OP_NONE, OP_WAIT, OP_WAITKEY, OP_ANIM, OP_MOVE, OP_FRAMES, OP_WIPE };
-static int     s_op;
-static pw_u32  s_wait;
+// What the script is waiting for.
+enum { BUSY_NONE, BUSY_WAIT, BUSY_WAITKEY, BUSY_ANIM, BUSY_MOVE, BUSY_FRAMES, BUSY_WIPE };
+static int     s_busy;
+static uint32_t  s_wait;
 
-/* op 7 / 20 / 31 shared */
+// The opcodes.
+enum {
+    OP_LOAD_PICTURE  = 1,      // picture, page, x, y: an .SPR picture with its bottom-left at (x, y)
+    OP_SHOW_PAGE     = 2,      // page
+    OP_CLEAR_PAGE    = 3,      // page (also makes it the page drawn on)
+    OP_WAIT_KEY      = 4,
+    OP_WAIT          = 5,      // ticks
+    OP_CAPTION       = 6,      // page, colour, 3 strings: clears the bottom strip and writes them
+    OP_ANIMATE       = 7,      // mode, frames, delay, repeat, items, [background], frame data
+    OP_MUSIC         = 11,     // command, value: 0x704 picks the song file, 0x702/0x703 plays song n
+    OP_END           = 13,
+    OP_WIPE          = 16,     // 8 words: the "rain" wipe from one page to another
+    OP_COPY_PAGE     = 17,     // from, to
+    OP_GRAB          = 18,     // slot, x1, x2, y1, y2, page: keep part of a page as an image
+    OP_CLIP          = 19,     // x1, x2, y1, y2
+    OP_MOVE          = 20,     // items, delay, once, background, then per item: slot, start, end, step
+    OP_SKIP_1        = 21,     // one byte, ignored
+    OP_PALETTE_CYCLE = 22,     // 0x17 start (first, count) / 0x18 stop (first) / 0x20 speed
+    OP_START_MUSIC   = 25,     // song: plays it if no music is playing
+    OP_NOTHING       = 26,
+    OP_SKIP_1B       = 27,
+    OP_PUT           = 30,     // slot, x, y, page
+    OP_FRAMES        = 31,     // frames, delay, -, items, background, then per frame: (slot, x, y) per item
+    OP_SOUND         = 33,     // sound effect
+    OP_SKIP_2        = 34,
+    OP_TEXT          = 43,     // page, colour, x, y, lines, then the strings
+    OP_LOAD_PALETTE  = 56,     // palette number
+};
+
+// shared by OP_ANIMATE, OP_MOVE and OP_FRAMES
 static int     s_mode, s_frames, s_delay, s_repeat, s_items, s_count, s_frame;
-static pw_s16  s_bg[8];
-static pw_u32  s_data;                          /* offset of the frame data */
+static int16_t  s_bg[8];
+static uint32_t  s_data;                          // where the frame data starts in the script
 static int     s_back;
-static pw_bool s_once;
-static struct { pw_s16 slot, x, y, xe, ye, dx, dy, x0, y0; } s_act[MAX_ITEMS];
-static pw_bool s_moved;
+static bool s_once;
+static struct { int16_t slot, x, y, xe, ye, dx, dy, x0, y0; } s_act[MAX_ITEMS];
+static bool s_moved;
 
-/* wipe */
-static pw_s16  s_wp[8];
+// the wipe
+static int16_t  s_wp[8];
 static int     s_wpass;
-static pw_u16  s_rowpos[100];
-static pw_u16  s_colpos[160];
-static pw_bool s_wfade;
+static uint16_t  s_rowpos[100];
+static uint16_t  s_colpos[160];
+static bool s_wfade;
 
-/* --------------------------------------------------------------- helpers */
+// ---- reading the script
 static int rd8(void)
 {
     int v = 0;
@@ -99,15 +128,15 @@ static int rd16(void)
     int v = 0;
 
     if (s_pc + 1 < s_len) {
-        v = (pw_s16)pw_read_u16_le(s_script + s_pc);
+        v = (int16_t)pw_read_u16_le(s_script + s_pc);
         s_pc += 2;
     }
     return v;
 }
 
-static int at16(pw_u32 off)
+static int at16(uint32_t off)
 {
-    return off + 1 < s_len ? (pw_s16)pw_read_u16_le(s_script + off) : 0;
+    return off + 1 < s_len ? (int16_t)pw_read_u16_le(s_script + off) : 0;
 }
 
 static int rand_tc(void)
@@ -129,16 +158,18 @@ static int page_ok(int p)
     return p >= 0 && p < PAGES;
 }
 
-/* f_1E2B8 / f_1D50E: copy x1..x2, y1..y2 of page src to page dst with the
- * bottom-left corner at (dx, dy); transparent skips colour 0 */
+// ---- drawing on the pages
+
+// Copies x1..x2, y1..y2 of page src to page dst with its bottom-left corner at
+// (dx, dy); transparent: colour 0 is skipped.
 static void copy_rect(int x1, int x2, int y1, int y2, int dx, int dy,
-                      int src, int dst, pw_bool transparent)
+                      int src, int dst, bool transparent)
 {
     int x;
     int y;
     int ty;
     int tx;
-    pw_u8 c;
+    uint8_t c;
 
     if (!page_ok(src) || !page_ok(dst)) return;
     ty = dy - (y2 - y1);
@@ -153,8 +184,8 @@ static void copy_rect(int x1, int x2, int y1, int y2, int dx, int dy,
     }
 }
 
-/* f_16547: putimage at (x, y) = bottom-left, clipped to the clip rect;
- * colour 0 is transparent (checked against the title screen sprites) */
+// Draws image `slot` with its bottom-left corner at (x, y), inside the clip
+// rectangle; colour 0 is see-through.
 static void put_image(int slot, int x, int y)
 {
     int w;
@@ -163,8 +194,8 @@ static void put_image(int slot, int x, int y)
     int c;
     int py;
     int px;
-    const pw_u8 *src;
-    pw_u8 *dst;
+    const uint8_t *src;
+    uint8_t *dst;
 
     if (slot < 0 || slot >= MAX_SLOTS || s_slot[slot].w <= 0 || !page_ok(s_active)) return;
     w = s_slot[slot].w;
@@ -182,22 +213,22 @@ static void put_image(int slot, int x, int y)
     }
 }
 
-/* f_1A0C7: getimage of x1..x2, y1..y2 of the active page */
+// Keeps x1..x2, y1..y2 of the page drawn on as image `slot`.
 static void get_image(int slot, int x1, int x2, int y1, int y2)
 {
     int w = x2 - x1 + 1;
     int h = y2 - y1 + 1;
     int r;
     int c;
-    pw_u8 *dst;
+    uint8_t *dst;
 
     if (slot < 0 || slot >= MAX_SLOTS || w <= 0 || h <= 0 || !page_ok(s_active)) return;
-    if (s_pool_used + (pw_u32)(w * h) > POOL_BYTES) return;     /* "Ran out of image memory" */
+    if (s_pool_used + (uint32_t)(w * h) > POOL_BYTES) return;     // the original: "Ran out of image memory"
     s_slot[slot].off = s_pool_used;
     s_slot[slot].w = w;
     s_slot[slot].h = h;
     dst = s_pool + s_pool_used;
-    s_pool_used += (pw_u32)(w * h);
+    s_pool_used += (uint32_t)(w * h);
     for (r = 0; r < h; r++) {
         for (c = 0; c < w; c++) {
             int sx = x1 + c;
@@ -213,24 +244,24 @@ static void load_spr(int n, int x, int y)
     char a[32];
     char b[32];
     int idx;
-    pw_u32 len;
+    uint32_t len;
     int r;
     int ty;
     int c;
 
     a[0] = '\0';
-    pw_strcat(a, s_episode == 1 ? "PW1.GF/F" : "PW.GF/F", sizeof(a));
-    pw_strcat_int(a, n, sizeof(a));
-    pw_strcat(a, ".SPR", sizeof(a));
+    pw_str_append(a, s_episode == 1 ? "PW1.GF/F" : "PW.GF/F", sizeof(a));
+    pw_str_append_int(a, n, sizeof(a));
+    pw_str_append(a, ".SPR", sizeof(a));
     b[0] = '\0';
-    pw_strcat(b, s_episode == 1 ? "PW.GF/F" : "PW1.GF/F", sizeof(b));
-    pw_strcat_int(b, n, sizeof(b));
-    pw_strcat(b, ".SPR", sizeof(b));
+    pw_str_append(b, s_episode == 1 ? "PW.GF/F" : "PW1.GF/F", sizeof(b));
+    pw_str_append_int(b, n, sizeof(b));
+    pw_str_append(b, ".SPR", sizeof(b));
     idx = find_asset(a, b);
     if (idx < 0 || Platform_AssetSize(idx) > SPR_MAX || !page_ok(s_active)) return;
     len = Platform_LoadAsset(idx, s_sprbuf, SPR_MAX);
     pw_spr_decode(s_sprbuf, len, s_tmp);
-    /* the file is a bottom-up screen: its bottom row lands on y */
+    // the picture's bottom row lands on y
     for (r = 0; r < PW_SCREEN_H; r++) {
         ty = r + (y - (PW_SCREEN_H - 1));
         if (ty < 0 || ty >= PW_SCREEN_H) continue;
@@ -242,7 +273,7 @@ static void load_spr(int n, int x, int y)
     }
 }
 
-/* f_06EB4: palette "pw1.p<n>", colour 0 forced to black */
+// Palette P<n>, with colour 0 black.
 static void load_palette(int n)
 {
     char a[32];
@@ -251,27 +282,27 @@ static void load_palette(int n)
     int i;
 
     a[0] = '\0';
-    pw_strcat(a, s_episode == 1 ? "PW1.MIS/PW1.P" : "PW.MIS/PW.P", sizeof(a));
-    pw_strcat_int(a, n, sizeof(a));
+    pw_str_append(a, s_episode == 1 ? "PW1.MIS/PW1.P" : "PW.MIS/PW.P", sizeof(a));
+    pw_str_append_int(a, n, sizeof(a));
     b[0] = '\0';
-    pw_strcat(b, s_episode == 1 ? "PW.MIS/PW.P" : "PW1.MIS/PW1.P", sizeof(b));
-    pw_strcat_int(b, n, sizeof(b));
+    pw_str_append(b, s_episode == 1 ? "PW.MIS/PW.P" : "PW1.MIS/PW1.P", sizeof(b));
+    pw_str_append_int(b, n, sizeof(b));
     idx = find_asset(a, b);
     if (idx < 0) return;
     Platform_LoadAsset(idx, s_pal, PW_PALETTE_BYTES);
     s_pal[0] = s_pal[1] = s_pal[2] = 0;
-    for (i = 0; i < 3; i++) s_cyc[i].on = PW_FALSE;
+    for (i = 0; i < 3; i++) s_cyc[i].on = false;
     memcpy(s_dac, s_pal, sizeof(s_dac));
 }
 
-/* ------------------------------------------------- palette cycling (6BE1) */
+// ---- palette cycling
 static void cycle_start(int start, int count)
 {
     int i;
 
     for (i = 0; i < 3 && s_cyc[i].on; i++) { }
     if (i > 2) i = 0;
-    s_cyc[i].on = PW_TRUE;
+    s_cyc[i].on = true;
     s_cyc[i].step = 3;
     if (count < 0) {
         s_cyc[i].step = -3;
@@ -292,11 +323,11 @@ static void cycle_stop(int start)
     }
     if (i > 2) {
         memcpy(s_dac, s_pal, sizeof(s_dac));
-        for (i = 0; i < 3; i++) s_cyc[i].on = PW_FALSE;
+        for (i = 0; i < 3; i++) s_cyc[i].on = false;
         return;
     }
     memcpy(s_dac + start * 3, s_pal + start * 3, (size_t)s_cyc[i].count * 3);
-    s_cyc[i].on = PW_FALSE;
+    s_cyc[i].on = false;
 }
 
 static void cycle_update(void)
@@ -306,7 +337,7 @@ static void cycle_update(void)
     int p;
     int lo;
     int hi;
-    pw_u8 tmp[PW_PALETTE_BYTES];
+    uint8_t tmp[PW_PALETTE_BYTES];
 
     for (i = 0; i < 3; i++) {
         if (!s_cyc[i].on) continue;
@@ -336,33 +367,36 @@ static void cycle_update(void)
     }
 }
 
-/* ------------------------------------------------------------ text (640E) */
+// ---- text
 static void draw_text(const char *s, int x, int y)
 {
     static const pw_rect full = { 0, 0, PW_SCREEN_W, PW_SCREEN_H };
 
     if (page_ok(s_active)) {
-        pw_font_draw(s_page[s_active], &full, &s_font, s, x, y, (pw_u8)s_colour);
+        pw_font_draw(s_page[s_active], &full, &s_font, s, x, y, (uint8_t)s_colour);
     }
 }
 
-/* reads a (len, chars, NUL) string; returns it in buf ("" for len 0) */
+// Reads a string from the script (a length byte, the characters, a 0).
 static void rd_str(char *buf, int max)
 {
-    int n = (pw_u8)rd8();
+    int n = (uint8_t)rd8();
     int i;
 
     buf[0] = '\0';
     if (n <= 0) return;
-    for (i = 0; i < n && i < max - 1 && s_pc + (pw_u32)i < s_len; i++) {
-        buf[i] = (char)s_script[s_pc + (pw_u32)i];
+    for (i = 0; i < n && i < max - 1 && s_pc + (uint32_t)i < s_len; i++) {
+        buf[i] = (char)s_script[s_pc + (uint32_t)i];
     }
     buf[i] = '\0';
-    s_pc += (pw_u32)n + 1;
+    s_pc += (uint32_t)n + 1;
 }
 
-/* ------------------------------------------------------------- the wipe */
-/* f_0A3DC, one pass of its 80 */
+// ---- the wipe
+//
+// The "rain" wipe copies the new page over the old in 80 passes: each pass,
+// every pair of rows grows from both ends and every pair of columns from top
+// and bottom by a random 1..8 pixels.
 static void wipe_pass(void)
 {
     int w = s_wp[1] - s_wp[0];
@@ -385,37 +419,37 @@ static void wipe_pass(void)
             b = a + r;
             if (a > w) a = w;
             if (b > w) b = w;
-            copy_rect(a, b, si + y1, si + y1, a, si + y1 + off, src, dst, PW_FALSE);
+            copy_rect(a, b, si + y1, si + y1, a, si + y1 + off, src, dst, false);
             b = w - s_rowpos[k];
             a = b - r;
             if (a < 0) a = 0;
             if (b < 0) b = 0;
-            copy_rect(a, b, si + 1 + y1, si + 1 + y1, a, si + 1 + y1 + off, src, dst, PW_FALSE);
-            s_rowpos[k] = (pw_u16)(s_rowpos[k] + r);
+            copy_rect(a, b, si + 1 + y1, si + 1 + y1, a, si + 1 + y1 + off, src, dst, false);
+            s_rowpos[k] = (uint16_t)(s_rowpos[k] + r);
         }
         if (k < 160) {
             a = s_colpos[k];
             b = a + r;
             if (a > h) a = h;
             if (b > h) b = h;
-            copy_rect(si, si, a + y1, b + y1, si, b + y1 + off, src, dst, PW_FALSE);
+            copy_rect(si, si, a + y1, b + y1, si, b + y1 + off, src, dst, false);
             b = h - s_colpos[k];
             a = b - r;
             if (a < 0) a = 0;
             if (b < 0) b = 0;
-            copy_rect(si + 1, si + 1, a + y1, b + y1, si + 1, b + y1 + off, src, dst, PW_FALSE);
-            s_colpos[k] = (pw_u16)(s_colpos[k] + r);
+            copy_rect(si + 1, si + 1, a + y1, b + y1, si + 1, b + y1 + off, src, dst, false);
+            s_colpos[k] = (uint16_t)(s_colpos[k] + r);
         }
     }
 }
 
-/* ------------------------------------------------------------ animation */
+// ---- animations
 static void restore_bg(void)
 {
-    copy_rect(s_bg[0], s_bg[1], s_bg[2], s_bg[3], s_bg[4], s_bg[5], s_bg[6], s_back, PW_FALSE);
+    copy_rect(s_bg[0], s_bg[1], s_bg[2], s_bg[3], s_bg[4], s_bg[5], s_bg[6], s_back, false);
 }
 
-/* a665: the animation ended with page 1 on screen: copy it to 0 and show 0 */
+// An animation ended with page 1 on screen: copy it to 0 and show 0.
 static void end_double_buffer(void)
 {
     if (s_back == 0) {
@@ -424,11 +458,12 @@ static void end_double_buffer(void)
     }
 }
 
-/* op 7: draw frame s_frame */
+// OP_ANIMATE: draws frame s_frame. Each item is 8 words: an image slot, or a
+// rectangle to copy from a page.
 static void anim_draw(void)
 {
     int i;
-    pw_u32 p;
+    uint32_t p;
     int it[8];
     int k;
     int pg;
@@ -439,15 +474,15 @@ static void anim_draw(void)
         s_active = s_back;
         restore_bg();
     }
-    p = s_data + (pw_u32)(s_frame * s_items) * 16u;
+    p = s_data + (uint32_t)(s_frame * s_items) * 16u;
     for (i = 0; i < s_items; i++, p += 16) {
-        for (k = 0; k < 8; k++) it[k] = at16(p + (pw_u32)k * 2);
+        for (k = 0; k < 8; k++) it[k] = at16(p + (uint32_t)k * 2);
         pg = s_mode >= 3 ? s_back : it[7];
         if (it[1] == 0) {
             put_image(it[0], it[4], it[5]);
         } else {
             copy_rect(it[0], it[1], it[2], it[3], it[4], it[5], it[6], pg,
-                      (pw_bool)(s_mode != 0 && s_mode != 4));
+                      (bool)(s_mode != 0 && s_mode != 4));
         }
     }
     if (s_mode >= 3) {
@@ -458,7 +493,7 @@ static void anim_draw(void)
     }
 }
 
-/* op 20: one step */
+// OP_MOVE: one step: every item moves towards its end position.
 static void move_draw(void)
 {
     int i;
@@ -466,32 +501,32 @@ static void move_draw(void)
     s_active = s_back;
     s_ticks = 0;
     restore_bg();
-    s_moved = PW_FALSE;
+    s_moved = false;
     for (i = 0; i < s_items; i++) {
         put_image(s_act[i].slot, s_act[i].x, s_act[i].y);
         if (s_act[i].x != s_act[i].xe) {
-            s_moved = PW_TRUE;
-            s_act[i].x = (pw_s16)(s_act[i].x + s_act[i].dx);
+            s_moved = true;
+            s_act[i].x = (int16_t)(s_act[i].x + s_act[i].dx);
         }
         if (s_act[i].y != s_act[i].ye) {
-            s_moved = PW_TRUE;
-            s_act[i].y = (pw_s16)(s_act[i].y + s_act[i].dy);
+            s_moved = true;
+            s_act[i].y = (int16_t)(s_act[i].y + s_act[i].dy);
         }
     }
     s_visual = s_back;
     s_back ^= 1;
 }
 
-/* op 31: frame s_frame */
+// OP_FRAMES: draws frame s_frame: an image per item.
 static void frames_draw(void)
 {
     int i;
-    pw_u32 p;
+    uint32_t p;
 
     s_active = s_back;
     s_ticks = 0;
     restore_bg();
-    p = s_data + (pw_u32)(s_frame * s_items) * 6u;
+    p = s_data + (uint32_t)(s_frame * s_items) * 6u;
     for (i = 0; i < s_items; i++, p += 6) {
         put_image(at16(p), at16(p + 2), at16(p + 4));
     }
@@ -499,8 +534,9 @@ static void frames_draw(void)
     s_back ^= 1;
 }
 
-/* ------------------------------------------------------------- opcodes */
-/* runs opcodes until one blocks; returns PW_CINE_DONE at the end */
+// ---- the interpreter
+
+// Carries out opcodes until one has to wait. Returns PW_CINE_DONE at the end.
 static int run(void)
 {
     int op;
@@ -511,11 +547,11 @@ static int run(void)
     int i;
     char line[96];
 
-    while (s_op == OP_NONE) {
+    while (s_busy == BUSY_NONE) {
         if (s_pc >= s_len) return PW_CINE_DONE;
-        op = (pw_u8)rd8();
+        op = (uint8_t)rd8();
         switch (op) {
-        case 1:                                           /* 0x92D3 */
+        case OP_LOAD_PICTURE:
             a = rd8();
             b = rd8();
             c = rd16();
@@ -523,26 +559,26 @@ static int run(void)
             if (page_ok(b)) s_active = b;
             load_spr(a, c, d);
             break;
-        case 2:                                           /* 0x938B */
+        case OP_SHOW_PAGE:
             a = rd16();
             if (page_ok(a)) s_visual = a;
             break;
-        case 3:                                           /* 0x93EF */
+        case OP_CLEAR_PAGE:
             a = rd16();
             if (page_ok(a)) {
                 s_active = a;
                 memset(s_page[a], 0, PAGE_BYTES);
             }
             break;
-        case 4:                                           /* 0x9FBE */
-            s_op = OP_WAITKEY;
+        case OP_WAIT_KEY:
+            s_busy = BUSY_WAITKEY;
             break;
-        case 5:                                           /* 0xA00B */
-            s_wait = (pw_u32)(pw_u16)rd16();
+        case OP_WAIT:
+            s_wait = (uint32_t)(uint16_t)rd16();
             s_ticks = 0;
-            s_op = OP_WAIT;
+            s_busy = BUSY_WAIT;
             break;
-        case 6:                                           /* 0xA070 */
+        case OP_CAPTION:
             a = rd16();
             b = rd16();
             if (page_ok(a)) s_active = a;
@@ -556,27 +592,27 @@ static int run(void)
                 if (line[0] != '\0') draw_text(line, 0, 0xA4 + 10 * i);
             }
             break;
-        case 7:                                           /* 0x9C1E */
+        case OP_ANIMATE:
             s_mode = rd8();
             s_frames = rd8();
             s_delay = rd16();
             s_repeat = rd16();
             s_items = rd16();
             if (s_mode >= 3) {
-                for (i = 0; i < 8; i++) s_bg[i] = (pw_s16)rd16();
+                for (i = 0; i < 8; i++) s_bg[i] = (int16_t)rd16();
                 s_back = s_visual ^ 1;
             } else {
                 s_active = 1;
             }
             s_data = s_pc;
-            s_pc += (pw_u32)(s_frames * s_items) * 16u;
+            s_pc += (uint32_t)(s_frames * s_items) * 16u;
             s_count = 1;
             s_frame = 0;
             if (s_frames <= 0 || s_items <= 0) break;
             anim_draw();
-            s_op = OP_ANIM;
+            s_busy = BUSY_ANIM;
             break;
-        case 11:                                          /* 0xA32F */
+        case OP_MUSIC:
             a = rd16();
             b = rd8();
             (void)rd8();
@@ -586,23 +622,23 @@ static int run(void)
                 pw_music_play(s_episode == 1 ? "PW1.MIS" : "PW.MIS", s_music_file, b);
             }
             break;
-        case 13:
+        case OP_END:
             return PW_CINE_DONE;
-        case 16:                                          /* 0x9004 */
-            for (i = 0; i < 8; i++) s_wp[i] = (pw_s16)rd16();
+        case OP_WIPE:
+            for (i = 0; i < 8; i++) s_wp[i] = (int16_t)rd16();
             memset(s_rowpos, 0, sizeof(s_rowpos));
             memset(s_colpos, 0, sizeof(s_colpos));
             s_wpass = 0;
             s_wfade = s_cycling;
             s_ticks = 0;
-            s_op = OP_WIPE;
+            s_busy = BUSY_WIPE;
             break;
-        case 17:                                          /* 0x941B: copy page */
+        case OP_COPY_PAGE:
             a = rd8();
             b = rd8();
             if (page_ok(a) && page_ok(b) && a != b) memcpy(s_page[b], s_page[a], PAGE_BYTES);
             break;
-        case 18:                                          /* 0x951F */
+        case OP_GRAB:
             a = rd8();
             b = rd16();
             c = rd16();
@@ -612,64 +648,64 @@ static int run(void)
             if (page_ok(op)) s_active = op;
             get_image(a, b, c, d, i);
             break;
-        case 19:                                          /* 0x944B */
+        case OP_CLIP:
             s_clip_x1 = rd16();
             s_clip_x2 = rd16();
             s_clip_y1 = rd16();
             s_clip_y2 = rd16();
             break;
-        case 20:                                          /* 0x9680 */
+        case OP_MOVE:
             s_items = rd8();
             s_delay = rd8();
-            s_once = (pw_bool)(rd8() != 0);
-            for (i = 0; i < 7; i++) s_bg[i] = (pw_s16)rd16();
+            s_once = (bool)(rd8() != 0);
+            for (i = 0; i < 7; i++) s_bg[i] = (int16_t)rd16();
             if (s_items > MAX_ITEMS) s_items = MAX_ITEMS;
             for (i = 0; i < s_items; i++) {
-                s_act[i].slot = (pw_s16)rd16();
-                s_act[i].x = s_act[i].x0 = (pw_s16)rd16();
-                s_act[i].y = s_act[i].y0 = (pw_s16)rd16();
-                s_act[i].xe = (pw_s16)rd16();
-                s_act[i].ye = (pw_s16)rd16();
-                s_act[i].dx = (pw_s16)rd16();
-                s_act[i].dy = (pw_s16)rd16();
+                s_act[i].slot = (int16_t)rd16();
+                s_act[i].x = s_act[i].x0 = (int16_t)rd16();
+                s_act[i].y = s_act[i].y0 = (int16_t)rd16();
+                s_act[i].xe = (int16_t)rd16();
+                s_act[i].ye = (int16_t)rd16();
+                s_act[i].dx = (int16_t)rd16();
+                s_act[i].dy = (int16_t)rd16();
             }
             s_back = s_visual ^ 1;
             move_draw();
-            s_op = OP_MOVE;
+            s_busy = BUSY_MOVE;
             break;
-        case 21:                                          /* 0x946E */
+        case OP_SKIP_1:
             (void)rd8();
             break;
-        case 34:
+        case OP_SKIP_2:
             (void)rd8();
             (void)rd8();
             break;
-        case 22:                                          /* 0x8F25 */
+        case OP_PALETTE_CYCLE:
             a = rd8();
             if (a == 0x17) {
-                s_cycling = PW_TRUE;
-                s_cyc_a = (pw_u8)rd8();
+                s_cycling = true;
+                s_cyc_a = (uint8_t)rd8();
                 s_cyc_b = rd8();
                 cycle_start(s_cyc_a, s_cyc_b);
             } else if (a == 0x18) {
-                s_cycling = PW_FALSE;
+                s_cycling = false;
                 cycle_stop(rd16());
             } else if (a == 0x20) {
                 s_cyc_speed = rd16();
             }
             break;
-        case 25:                                          /* 0xA2F1 */
+        case OP_START_MUSIC:
             a = rd8();
             if (!pw_music_playing() && s_music_file >= 0) {
                 pw_music_play(s_episode == 1 ? "PW1.MIS" : "PW.MIS", s_music_file, a);
             }
             break;
-        case 26:
+        case OP_NOTHING:
             break;
-        case 27:
+        case OP_SKIP_1B:
             (void)rd8();
             break;
-        case 30:                                          /* 0x947D */
+        case OP_PUT:
             a = rd8();
             b = rd16();
             c = rd16();
@@ -677,27 +713,27 @@ static int run(void)
             if (page_ok(d)) s_active = d;
             put_image(a, b, c);
             break;
-        case 31:                                          /* 0x9A53 */
+        case OP_FRAMES:
             s_frames = rd8();
             s_delay = rd8();
             (void)rd8();
             s_items = rd8();
-            for (i = 0; i < 7; i++) s_bg[i] = (pw_s16)rd16();
+            for (i = 0; i < 7; i++) s_bg[i] = (int16_t)rd16();
             s_data = s_pc;
-            s_pc += (pw_u32)(s_frames * s_items) * 6u;
+            s_pc += (uint32_t)(s_frames * s_items) * 6u;
             s_back = s_visual ^ 1;
             s_frame = 0;
             if (s_frames <= 0) break;
             frames_draw();
-            s_op = OP_FRAMES;
+            s_busy = BUSY_FRAMES;
             break;
-        case 33:                                          /* 0x8E78 */
+        case OP_SOUND:
             a = rd8();
-            Platform_AudioLock(PW_TRUE);
+            Platform_AudioLock(true);
             pw_audio_play(a);
-            Platform_AudioLock(PW_FALSE);
+            Platform_AudioLock(false);
             break;
-        case 43:                                          /* 0xA16C */
+        case OP_TEXT:
             a = rd16();
             s_colour = rd16();
             b = rd16();
@@ -709,19 +745,19 @@ static int run(void)
                 if (line[0] != '\0') draw_text(line, b, c + 10 * i);
             }
             break;
-        case 56:                                          /* 0x8FC3 */
-            s_cycling = PW_FALSE;
+        case OP_LOAD_PALETTE:
+            s_cycling = false;
             load_palette(rd16());
             break;
-        default:                                          /* 0xA392: "mistake in action" */
+        default:                       // the original: "mistake in action"
             return PW_CINE_DONE;
         }
     }
     return PW_CINE_RUNNING;
 }
 
-/* ---------------------------------------------------------------- public */
-pw_bool pw_cine_start(int episode, int n)
+// ---- the public functions
+bool pw_cine_start(int episode, int n)
 {
     char name[32];
     int idx;
@@ -730,17 +766,17 @@ pw_bool pw_cine_start(int episode, int n)
     s_episode = episode;
     name[0] = '\0';
     if (episode == 1) {
-        pw_strcat(name, "PW1.MIS/PW1.C", sizeof(name));
+        pw_str_append(name, "PW1.MIS/PW1.C", sizeof(name));
     } else {
-        pw_strcat(name, "PW.MIS/PW", sizeof(name));
-        pw_strcat_int(name, episode, sizeof(name));
-        pw_strcat(name, ".C", sizeof(name));
+        pw_str_append(name, "PW.MIS/PW", sizeof(name));
+        pw_str_append_int(name, episode, sizeof(name));
+        pw_str_append(name, ".C", sizeof(name));
     }
-    pw_strcat_int(name, n, sizeof(name));
+    pw_str_append_int(name, n, sizeof(name));
     idx = Platform_AssetFind(name);
-    if (idx < 0 || Platform_AssetSize(idx) > SCRIPT_MAX) return PW_FALSE;
+    if (idx < 0 || Platform_AssetSize(idx) > SCRIPT_MAX) return false;
     s_len = Platform_LoadAsset(idx, s_script, SCRIPT_MAX);
-    if (s_len < 6) return PW_FALSE;
+    if (s_len < 6) return false;
     s_pc = pw_read_u16_le(s_script + 2);
 
     idx = find_asset(episode == 1 ? "PW1.MIS/PW1.FT0" : "PW.MIS/PW.FT0", "PW1.MIS/PW1.FT0");
@@ -749,19 +785,19 @@ pw_bool pw_cine_start(int episode, int n)
     }
     s_pool_used = 0;
     for (i = 0; i < MAX_SLOTS; i++) s_slot[i].w = 0;
-    for (i = 0; i < 3; i++) s_cyc[i].on = PW_FALSE;
-    s_cycling = PW_FALSE;
+    for (i = 0; i < 3; i++) s_cyc[i].on = false;
+    s_cycling = false;
     s_clip_x1 = 0;
     s_clip_x2 = PW_SCREEN_W - 1;
     s_clip_y1 = 0;
     s_clip_y2 = PW_SCREEN_H - 1;
-    s_op = OP_NONE;
+    s_busy = BUSY_NONE;
     s_music_file = -1;
-    /* the pages keep what the game left: page 0 is the last game screen */
-    return PW_TRUE;
+    // The pages keep what the game left: page 0 is the last game screen.
+    return true;
 }
 
-void pw_cine_seed(const pw_u8 *screen, const pw_u8 *palette)
+void pw_cine_seed(const uint8_t *screen, const uint8_t *palette)
 {
     memcpy(s_page[0], screen, PAGE_BYTES);
     memcpy(s_pal, palette, PW_PALETTE_BYTES);
@@ -771,36 +807,36 @@ void pw_cine_seed(const pw_u8 *screen, const pw_u8 *palette)
 
 void pw_cine_start_wipe(void)
 {
-    static const pw_s16 k_wp[8] = { 0, 319, 0, 199, 0, 199, 1, 0 };
+    static const int16_t k_wp[8] = { 0, 319, 0, 199, 0, 199, 1, 0 };
     int i;
 
-    s_len = 0;                              /* no script: done after the wipe */
+    s_len = 0;                              // no script: done after the wipe
     s_pc = 0;
-    for (i = 0; i < 3; i++) s_cyc[i].on = PW_FALSE;
-    s_cycling = PW_FALSE;
+    for (i = 0; i < 3; i++) s_cyc[i].on = false;
+    s_cycling = false;
     s_clip_x1 = 0;
     s_clip_x2 = PW_SCREEN_W - 1;
     s_clip_y1 = 0;
     s_clip_y2 = PW_SCREEN_H - 1;
-    memset(s_page[1], 0, PAGE_BYTES);       /* cleardevice() on the hidden page */
+    memset(s_page[1], 0, PAGE_BYTES);       // the hidden page, cleared
     s_visual = 0;
     s_active = 1;
     for (i = 0; i < 8; i++) s_wp[i] = k_wp[i];
     memset(s_rowpos, 0, sizeof(s_rowpos));
     memset(s_colpos, 0, sizeof(s_colpos));
     s_wpass = 0;
-    s_wfade = PW_FALSE;
+    s_wfade = false;
     s_ticks = 0;
-    s_op = OP_WIPE;
+    s_busy = BUSY_WIPE;
 }
 
-/* waits keep the palette cycling going, like the loops in the original */
+// Waits keep the palette cycling going, like the loops in the original.
 static void wait_tick(void)
 {
     if (s_cycling) cycle_update();
 }
 
-int pw_cine_tick(pw_u32 held, pw_u32 pressed, pw_bool any_key)
+int pw_cine_tick(uint32_t held, uint32_t pressed, bool any_key)
 {
     int r;
 
@@ -815,45 +851,45 @@ int pw_cine_tick(pw_u32 held, pw_u32 pressed, pw_bool any_key)
         memcpy(s_dac, s_pal, sizeof(s_dac));
         return PW_CINE_SKIPPED;
     }
-    switch (s_op) {
-    case OP_WAIT:
+    switch (s_busy) {
+    case BUSY_WAIT:
         wait_tick();
-        if (s_ticks >= s_wait) s_op = OP_NONE;
+        if (s_ticks >= s_wait) s_busy = BUSY_NONE;
         break;
-    case OP_WAITKEY:
+    case BUSY_WAITKEY:
         wait_tick();
-        if (any_key) s_op = OP_NONE;
+        if (any_key) s_busy = BUSY_NONE;
         break;
-    case OP_WIPE:
+    case BUSY_WIPE:
         wipe_pass();
         if (s_wfade) cycle_update();
         if (++s_wpass >= 80) {
-            copy_rect(s_wp[0], s_wp[1], s_wp[2], s_wp[3], s_wp[4], s_wp[5], s_wp[6], s_wp[7], PW_FALSE);
-            s_op = OP_NONE;
+            copy_rect(s_wp[0], s_wp[1], s_wp[2], s_wp[3], s_wp[4], s_wp[5], s_wp[6], s_wp[7], false);
+            s_busy = BUSY_NONE;
         }
         break;
-    case OP_ANIM:
+    case BUSY_ANIM:
         wait_tick();
-        if (s_ticks < (pw_u32)s_delay) break;
+        if (s_ticks < (uint32_t)s_delay) break;
         if (++s_frame >= s_frames) {
             s_frame = 0;
             if (s_count < s_repeat || s_repeat == 0x9B) {
                 s_count++;
             } else {
                 if (s_mode >= 3) end_double_buffer();
-                s_op = OP_NONE;
+                s_busy = BUSY_NONE;
                 break;
             }
         }
         anim_draw();
         break;
-    case OP_MOVE:
+    case BUSY_MOVE:
         wait_tick();
-        if (s_ticks < (pw_u32)s_delay) break;
+        if (s_ticks < (uint32_t)s_delay) break;
         if (!s_moved) {
             if (s_once) {
                 end_double_buffer();
-                s_op = OP_NONE;
+                s_busy = BUSY_NONE;
                 break;
             }
             for (r = 0; r < s_items; r++) {
@@ -863,12 +899,12 @@ int pw_cine_tick(pw_u32 held, pw_u32 pressed, pw_bool any_key)
         }
         move_draw();
         break;
-    case OP_FRAMES:
+    case BUSY_FRAMES:
         wait_tick();
-        if (s_ticks < (pw_u32)s_delay) break;
+        if (s_ticks < (uint32_t)s_delay) break;
         if (++s_frame >= s_frames) {
             end_double_buffer();
-            s_op = OP_NONE;
+            s_busy = BUSY_NONE;
             break;
         }
         frames_draw();
@@ -876,7 +912,7 @@ int pw_cine_tick(pw_u32 held, pw_u32 pressed, pw_bool any_key)
     default:
         break;
     }
-    if (s_op == OP_NONE) {
+    if (s_busy == BUSY_NONE) {
         r = run();
         if (r != PW_CINE_RUNNING) {
             memcpy(s_dac, s_pal, sizeof(s_dac));
@@ -886,12 +922,12 @@ int pw_cine_tick(pw_u32 held, pw_u32 pressed, pw_bool any_key)
     return PW_CINE_RUNNING;
 }
 
-const pw_u8 *pw_cine_frame(void)
+const uint8_t *pw_cine_frame(void)
 {
     return s_page[s_visual];
 }
 
-const pw_u8 *pw_cine_palette(void)
+const uint8_t *pw_cine_palette(void)
 {
     return s_dac;
 }

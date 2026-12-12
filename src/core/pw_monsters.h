@@ -1,22 +1,21 @@
-/*
- * pw_monsters.h - monsters, thrown vegetables, drips and breakable spheres.
- *
- * Port of PW1.EXE (unpacked image offsets):
- *   0xC566  update_objects(): fire, drips, every monster (AI, hits, touching the player)
- *   0xD775  update_shots():   thrown vegetables, breakable spheres
- *   0xDAA7  remove_monster()
- *   0xE1B8  anim_remove()     (shared with the platforms)
- *   0x34D1  level_start part that fills the live monster table
- *   0xB723..0xBA7F  drawing of shots, the burst effect and monsters (in the frame routine)
- *
- * Monster types: 0 flying alien, 1 spawner ("boss", drops type 2), 2 dropped creature
- * (talks when touched), 3 walking pickle, 4 truck, 5 fainted alien, 6 fainted pickle,
- * 7/8 window aliens (drawn with map tiles). Sprites for 0..6 come from PW1.12 / PW.12.
- */
+// pw_monsters.h - monsters, thrown vegetables, drips and breakable spheres.
+//
+// Every frame (after the items), pw_monsters_update():
+//   - throws a vegetable if fire was pressed;
+//   - moves the drips (invisible falling drops; no level uses them);
+//   - for each monster: runs its animation, checks whether a vegetable hit it,
+//     moves it, removes it if it is gone, and checks whether it touches the
+//     player;
+//   - moves the vegetables, which also break spheres.
+//
+// Monsters near the view move every few frames (faster on harder difficulty),
+// partly at random, using the original's random number generator so that
+// the demos play back the same.
 #ifndef PW_MONSTERS_H
 #define PW_MONSTERS_H
 
-#include "pw_types.h"
+#include <stdbool.h>
+#include <stdint.h>
 #include "pw_level.h"
 #include "pw_player.h"
 #include "pw_items.h"
@@ -25,69 +24,93 @@
 #define PW_MAX_MOBS  80
 #define PW_MAX_SHOTS 10
 
+// Monster types, as in the level files.
+enum {
+    MOB_ALIEN          = 0,        // flies at the player
+    MOB_MAIL_MACHINE   = 1,        // drifts and now and then drops a letter (type 2)
+    MOB_MAIL           = 2,        // a letter: touch it to read the level's mail
+    MOB_PICKLE         = 3,        // walks at the player
+    MOB_TRUCK          = 4,        // drives back and forth
+    MOB_FAINTED_ALIEN  = 5,        // a hit alien, dropping to the ground
+    MOB_FAINTED_PICKLE = 6,        // a hit pickle; gets up again after a while
+    MOB_WINDOW_ALIEN   = 7,        // pops out of a window (drawn with map tiles)
+    MOB_WINDOW_ALIEN_2 = 8,        // the same, from a lower window
+    MOB_TYPES          = 9,
+};
+
+// A monster's state.
+enum {
+    MOB_NORMAL = -1,
+    MOB_HIT    = -2,               // removed at the end of the frame (unless fainted)
+};
 
 typedef struct {
-    pw_s16 type;      /* DS:6C38 */
-    pw_s16 x, y;      /* DS:6EA4, 6F20  cells; y = bottom row */
-    pw_s16 timer;     /* DS:8394  animation frame 0..23 / window-alien phase */
-    pw_s16 aux;       /* DS:841A  anim index (7), recovery time (6), truck index (4) */
-    pw_s16 fall;      /* DS:8506 */
-    pw_s16 state;     /* DS:8EB0  -1 normal, -2 hit */
+    int type;                      // MOB_*
+    int x, y;                      // in 8x8 cells; y is the row under it
+    int timer;                     // animation step 0..23 (window aliens: their phase)
+    int aux;                       // window alien: its entry in lv->switches;
+                                   // fainted pickle: frames until it gets up; truck: its number
+    int fall;                      // -1 while falling, 0 once landed
+    int state;                     // MOB_NORMAL or MOB_HIT
 } pw_mob;
 
 typedef struct {
-    pw_mob  m[PW_MAX_MOBS];
-    int     count;                    /* DS:04BC */
-    /* parallel arrays the original does NOT shift when a monster is removed */
-    pw_s16  move_ctr[PW_MAX_MOBS];    /* DS:9198 */
-    pw_s16  flee[PW_MAX_MOBS];        /* DS:9210 */
-    pw_s16  falling[PW_MAX_MOBS];     /* DS:9120 */
+    pw_mob m[PW_MAX_MOBS];
+    int count;
+    // Per monster slot. When a monster is removed the others move down a
+    // slot but, as in the original, these stay where they are.
+    int16_t move_ctr[PW_MAX_MOBS]; // frames since it last moved (16 bits, as in the original)
+    int flee[PW_MAX_MOBS];         // frames left running away after touching the player
+    int falling[PW_MAX_MOBS];
 
-    /* trucks (DS:6BF8 min x, 6C22 max x, 8DA2 direction) */
-    pw_s16  truck_min[PW_MAX_SMALL], truck_max[PW_MAX_SMALL], truck_dir[PW_MAX_SMALL];
-    int     num_trucks;
+    int truck_min[PW_MAX_SMALL], truck_max[PW_MAX_SMALL];
+    int truck_dir[PW_MAX_SMALL];   // 1 right, 0 left
+    int num_trucks;
 
-    /* drips (DS:6B70 x, 6B74 top, 6B78 bottom, 8414 y, 84B8 state) */
-    pw_s16  drip_x[PW_MAX_SMALL], drip_top[PW_MAX_SMALL], drip_bot[PW_MAX_SMALL];
-    pw_s16  drip_y[PW_MAX_SMALL], drip_state[PW_MAX_SMALL];
-    int     num_drips;
+    int drip_x[PW_MAX_SMALL], drip_top[PW_MAX_SMALL], drip_bottom[PW_MAX_SMALL];
+    int drip_y[PW_MAX_SMALL], drip_state[PW_MAX_SMALL];
+    int num_drips;
 
-    /* thrown vegetables (DS:8F54 state 0/1 right/2 left, 8712 x, 8738 y) */
-    pw_u8   shot_state[PW_MAX_SHOTS], shot_x[PW_MAX_SHOTS], shot_y[PW_MAX_SHOTS];
-    pw_s16  breaks[PW_MAX_BREAKS];    /* DS:849E: map cells, -1 = broken */
-    int     num_breaks;
+    // Thrown vegetables. Positions are bytes, as in the original: a vegetable
+    // flying off the left edge wraps round to 255.
+    uint8_t shot_state[PW_MAX_SHOTS];  // 0 none, 1 flying right, 2 flying left
+    uint8_t shot_x[PW_MAX_SHOTS], shot_y[PW_MAX_SHOTS];
+    int breaks[PW_MAX_BREAKS];     // map cells of breakable spheres; -1 once broken
+    int num_breaks;
 
-    pw_s16  fire_cooldown;            /* DS:3D5A */
-    pw_s16  spawns;                   /* DS:030C */
-    pw_s16  spawners_left;            /* DS:030E */
-    pw_s16  effect;                   /* DS:0426  burst animation 1..4 */
-    pw_bool broke_sphere;             /* set when a sphere breaks (PW3 0xD9C8 hooks it) */
-    pw_s16  effect_x, effect_y;       /* DS:8E44, 8E6E */
-    pw_s16  speed_rand;               /* DS:04B8 (24/16/8 by difficulty) */
-    pw_s16  speed_period;             /* DS:04BA (8/4/2) */
-    pw_u32  seed;                     /* Turbo C rand() state, DS:694C */
+    int fire_cooldown;             // frames since the last throw (up to 9)
+    int spawns;                    // letters dropped in this level (at most 6)
+    int spawners_left;             // mail machines not yet hit
+    int effect;                    // the burst animation: 0, or step 1..4
+    bool broke_sphere;             // a sphere broke this frame (the episode 3 finale)
+    int effect_x, effect_y;        // where the burst is, in cells
+    int speed_rand;                // pace by difficulty: 24, 16 or 8
+    int speed_period;              // ... and 8, 4 or 2
+    uint32_t seed;                 // random number state
 
-    /* window-alien tiles for this level's BACK set (load_level, image 0x2A84) */
-    pw_u8   win_empty, win_low, win_hit;    /* DS:9288, 9296, 929E */
-    pw_u8   win7[27], win8[27];             /* DS:92A0, 92C0: 3 frames x 3x3 tiles */
+    // Window alien map tiles for this level's BACK sheet.
+    uint8_t win_empty, win_low, win_hit;
+    uint8_t win7[27], win8[27];    // 3 frames of 3x3 tiles, for types 7 and 8
 } pw_monsters;
 
-void pw_monsters_start_level(pw_monsters *mo, const pw_level *lv, int difficulty, pw_u32 seed);
+void pw_monsters_start_level(pw_monsters *mo, const pw_level *lv, int difficulty, uint32_t seed);
 
-/* update_objects(): call once per frame after touch_cells.
- * fire = fire key flag (consumed). anim_ctr = DS:3D46. */
+// Once per frame, after pw_items_touch. *fire is the fire key; it is cleared
+// when used. anim_counter is the animation frame for map tiles.
 void pw_monsters_update(pw_monsters *mo, pw_level *lv, pw_player *p, pw_items *it,
-                        pw_bool *fire, int anim_ctr);
+                        bool *fire, int anim_counter);
 
-/* Draw shots, the burst effect and monsters (before the player). page = DS:911E. */
-void pw_monsters_draw(const pw_monsters *mo, pw_u8 *fb, const pw_rect *view,
+// Draws the vegetables, the burst and the monsters (before the player).
+// page (0 or 1) alternates every frame and picks the vegetable's picture.
+void pw_monsters_draw(const pw_monsters *mo, uint8_t *fb, const pw_rect *view,
                       const pw_ctileset *objects, const pw_ctileset *sprites,
                       int cam_x, int cam_y, int page);
 
-/* Advance the burst effect (once per game frame, after drawing). */
+// Moves the burst animation on (once per frame, after drawing).
 void pw_monsters_end_frame(pw_monsters *mo, int cam_x, int cam_y);
 
-/* f_0E1B8: remove an animated-cell entry; type-7 monsters with index > limit are renumbered */
-void pw_monsters_anim_remove(pw_monsters *mo, pw_level *lv, int idx, int limit);
+// Takes entry n out of the list of cells redrawn every frame; window aliens
+// whose entry is after `limit` move down one.
+void pw_monsters_anim_remove(pw_monsters *mo, pw_level *lv, int n, int limit);
 
-#endif /* PW_MONSTERS_H */
+#endif // PW_MONSTERS_H
