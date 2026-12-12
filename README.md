@@ -52,6 +52,16 @@ captions), with ă â î ș ț added to the game's fonts. The game starts in Eng
 **Game options → Language** switches between English and Romanian, and the choice is saved in `CONFIG.PW1`. Holding Enter skips cutscenes.
 The translation lives in `assets/lang/ro/` (see JOURNAL "Romanian").
 
+## Nintendo 64 build (in progress)
+
+The N64 version uses the Modern SDK (libultra and NuSystem with a modern GCC) in Ubuntu 22.04 under WSL2. See MODERNIZATION.md, phase 5.
+
+1. Once: in PowerShell as administrator, `wsl --install -d Ubuntu-22.04`, restart, and open Ubuntu once to create your user.
+2. Once: double-click `setup_n64.bat` (installs the SDK; log in `build\n64\setup_log.txt`).
+3. Double-click `build_n64.bat` to build `build\n64\pickle.z64` (log in `build\n64\build_log.txt`). Test it in the ares emulator, or on the EverDrive 64.
+
+The ROM needs no Expansion Pak.
+
 ## Our own assets (`assets/`)
 | Folder | What |
 |---|---|

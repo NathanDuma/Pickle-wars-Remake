@@ -1,0 +1,4 @@
+# Shell scripts run in Ubuntu (WSL): keep Unix line endings
+*.sh text eol=lf
+# Windows batch files: Windows line endings
+*.bat text eol=crlf

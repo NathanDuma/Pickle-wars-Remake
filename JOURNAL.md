@@ -902,3 +902,9 @@ Ported as `pw_items.key_panel` + `draw_hud`. Headless test key `g` gives one key
 - **EEPROM save image** (`src/platform/save_image.c`): 616 bytes in a 2 KB image with a checked header. `pickle_headless --eeprom` uses it; the `eeprom_*` tests must match the file-based ones exactly. `tests/test_save_image.c` checks blank, damaged and other-version images, every file name, and too-long files.
 - **XMIDI to MIDI** (`tools/xmi2mid.py`): writes all 57 songs as standard MIDI. The tool plays the songs with the same rules as the game; all messages of all songs match the C player (`pickle_headless --music` prints them). `check.py` checks three songs every run.
 - All passes here (also under AddressSanitizer + UBSan) and on Windows.
+
+## Getting ready for the N64 build
+
+- Bow and Arrow 64 (2018) was built with the original Windows N64 SDK: `c:\ultra`, the KMC GCC, NuSystem and `mild`, with `loader64` sending the ROM to the EverDrive. That compiler predates C11, so Pickle Wars uses the Modern SDK instead: the same libultra 2.0L and NuSystem with GCC 12, in Ubuntu 22.04 under WSL2.
+- New: `setup_n64.bat` / `tools/setup_n64.sh` (installs the SDK, builds a NuSystem demo as a check, saves the demo's makefile and linker script as the model for ours) and `build_n64.bat` (builds the ROM in Ubuntu, with a log). `.gitattributes` keeps `.sh` files with Unix line endings so Ubuntu can run them.
+- Decided: no Expansion Pak; a steady 60 Hz picture at the game's original pace (a "smooth motion" option maybe later); test in ares first, the EverDrive later; black bars above and below; a letter picker for names; PC-only menus hidden; Romanian and Christmas mode kept.
