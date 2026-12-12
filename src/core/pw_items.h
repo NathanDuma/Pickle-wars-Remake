@@ -96,6 +96,9 @@ bool pw_items_door_step(pw_items *it, pw_level *lv);
 #define PW_WARP_FLASH_TICKS 8
 void pw_items_finish_warp(pw_items *it, pw_level *lv, pw_player *p);
 
+// Test hook: takes every pickup of the level, as if the player had touched it.
+void pw_items_take_all_pickups(pw_items *it, pw_level *lv, const pw_player *p);
+
 // Queues a message for the game loop.
 void pw_items_post(pw_items *it, int msg);
 

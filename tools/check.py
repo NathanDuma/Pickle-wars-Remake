@@ -119,7 +119,47 @@ def tests():
                                   '@00..E....' + walk + '@09..E....' + walk + '@20..E....' + walk + '%100' + dots(600))
     # the PW3 finale
     t['finale'] = ([], '@41..E....' + dots(20) + 'a' + dots(200) + 'c' + dots(300))
+    # Easy: the longer hurt blink on a hazard level, and pickles that stay
+    # fainted for 600 frames
+    t['easy'] = ([], '@00..E..X..D.D.D.E..D.D.D.E..U.U.U.E' + dots(10) + 'X..X..X' + dots(5)
+                 + '@14..E....' + walk + '@24..E....' + combat + '@24..E....m' + '..E.' * 10 + dots(5700))
+    for lv in range(42):
+        # riding: start the platforms, stand on the first one, wait, walk off
+        t['ride_%02d' % lv] = ([], '@%02d..E....po' % lv + dots(150) + 'R' * 10 + dots(40))
+        # every monster hit once (window aliens, mail machines and the bonus
+        # for the last one), twice
+        t['hit_all_%02d' % lv] = ([], '@%02d..E....m' % lv + dots(40) + 'E' + dots(10) + 'm' + dots(40) + 'E' + dots(10))
+        # every pickup taken (all four point values)
+        t['pickups_%02d' % lv] = ([], '@%02d..E....t' % lv + dots(30))
+        # the exit: its near corner without the SaladShooters, then with them;
+        # then its far corner
+        t['exit_%02d' % lv] = ([], '@%02d..E....x.E' % lv + dots(20) + 'E' + dots(5) + 'w.E' + dots(80)
+                               + '@%02d..E....wv.E' % lv + dots(80))
+    # a save's best level and mail count: reach level 6, read a mail on level 1,
+    # save; a new run restores it, reads the next mail and opens "Story"
+    t['save_restore_2'] = ([], [
+        '@05..E....@00..E....4' + '..E.' * 6 + dots(10) + 'X..D.D.D.E..D.E..E..' + '"Ana"E' + dots(10),
+        '@09..E....X..D.D.D.E..D.D.E..E' + dots(20) + '4' + '..E.' * 6 + dots(10)
+        + 'X..' + 'D.' * 5 + 'E' + '..E.' * 400])
+    # settings kept between runs: custom keys and Romanian, then a new run uses them
+    t['config_restore'] = ([], [
+        '@00..E..X..D.D.D.E..D.D.D.D.E..{K}..{J}..{I}..{M}..{B}..{Y}' + dots(10) + 'X..X..X..'
+        + '@00..E..X..D.D.D.E..D.D.D.D.D.D.D.E..D.E..X..X..X..',
+        '@00..E....' + '{K}' * 10 + dots(5) + 'X' + dots(5) + 'X' + dots(5)])
+    # the same tests with the saves in one 2 KB image, as on the N64 (EEPROM):
+    # they must give exactly the same results as with files
+    for base in ('save_restore', 'save_restore_2', 'config_restore', 'menu_options_6', 'menu_options_7', 'lang_romanian', 'keys'):
+        opts, script = t[base]
+        t[EEPROM + base] = (opts + ['--eeprom'], script)
     return t
+
+
+EEPROM = 'eeprom_'
+
+
+def baseline_name(name):
+    """eeprom_X tests are compared with X's baseline: they must match it."""
+    return name[len(EEPROM):] if name.startswith(EEPROM) else name
 
 
 def run(name, opts, script, exe):
@@ -178,6 +218,8 @@ def main():
             sys.exit('record everything first: python tools/check.py record')
         os.makedirs(BASELINE, exist_ok=True)
         for name, out in results:
+            if baseline_name(name) != name:
+                continue
             with open(os.path.join(BASELINE, name + '.txt'), 'w', newline='\n') as f:
                 f.write(out)
         with open(os.path.join(BASELINE, 'FORMAT'), 'w') as f:
@@ -188,8 +230,34 @@ def main():
     old_format = baseline_format() < FORMAT
     failed = 0
     report = []
+    # the music converter for the N64 (tools/xmi2mid.py) must send exactly what
+    # the game's player sends: a title tune, level music, a long cinematic tune
+    if only is None:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import xmi2mid
+        for song, seq in (('PW1.MIS/M1', 5), ('PW1.MIS/M30', 0), ('PW.MIS/M34', 0)):
+            r = subprocess.run([exe, '--music', PAK, song, str(seq), '30000'], capture_output=True, text=True)
+            want = r.stdout.splitlines()
+            got = xmi2mid.events(xmi2mid.read_pak(PAK), song, seq, 30000)
+            if r.returncode != 0 or got != want:
+                n = next((i for i in range(min(len(got), len(want))) if got[i] != want[i]), min(len(got), len(want)))
+                report.append('FAIL  xmi2mid %s %d: message %d differs from the game\'s player' % (song, seq, n))
+                failed += 1
+    # the save image checks, a separate small program
+    for exe_name in ('test_save_image.exe', 'test_save_image'):
+        p = os.path.join(ROOT, 'build', exe_name)
+        if os.path.exists(p) and only is None:
+            r = subprocess.run([p], capture_output=True, text=True)
+            if r.returncode != 0:
+                report.append(r.stdout.strip() or 'FAIL  save_image: exit %d' % r.returncode)
+                failed += 1
+            break
     for name, out in results:
-        path = os.path.join(BASELINE, name + '.txt')
+        path = os.path.join(BASELINE, baseline_name(name) + '.txt')
+        if not os.path.exists(path) and baseline_name(name) != name:
+            report.append('FAIL  %s: no baseline for %s yet (run once more)' % (name, baseline_name(name)))
+            failed += 1
+            continue
         if not os.path.exists(path):
             # A test added since the baseline was made: nothing to compare with,
             # so record it now.
@@ -209,6 +277,8 @@ def main():
         # Everything the old baseline holds matches, so record the new things
         # (sound and music) from this same code.
         for name, out in results:
+            if baseline_name(name) != name:
+                continue
             with open(os.path.join(BASELINE, name + '.txt'), 'w', newline='\n') as f:
                 f.write(out)
         with open(os.path.join(BASELINE, 'FORMAT'), 'w') as f:

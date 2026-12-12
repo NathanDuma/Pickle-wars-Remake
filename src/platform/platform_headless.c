@@ -12,6 +12,8 @@
  *     {ABC} = hold keys A, B, C (scan codes) for one frame
  *     a/b = PW3 final red button 0/1   c = break the PW3 machine   k = die
  *     [ / ] = the --debug level-skip keys (F9 / F10)   "text" = type text
+ *     o = stand on a moving platform   m = hit every monster   t = take every pickup
+ *     x / v = go to the exit (near / far corner)   w = every SaladShooter
  *   A frame is written after every script step: OUTDIR/frame_0000.ppm ...
  *   --hash: instead of images, print "H <frame> <checksum>" for every frame,
  *   "A <checksum>" of the sound and music made during it, and
@@ -28,6 +30,8 @@
 #include "../core/pw_game.h"
 #include "../core/pw_audio.h"
 #include "../core/pw_arena.h"
+#include "../core/pw_music.h"
+#include "save_image.h"
 
 static const char *s_outdir;
 static int s_trace;                     /* --trace: print pw_play_debug_state each frame */
@@ -104,8 +108,14 @@ uint32_t Platform_LoadAsset(int i, void *dst, uint32_t max) { return pak_load(i,
 static uint32_t s_sound_hash = 2166136261u;              /* --hash: sound samples and MIDI messages this frame */
 
 void Platform_AudioLock(bool lock)          { (void)lock; }
+static int s_midi_log = -1;                 /* --music: print every MIDI message with its tick */
 void Platform_MidiOut(uint32_t msg)
 {
+    if (s_midi_log >= 0) {
+        printf("%d %02lx%02lx%02lx\n", s_midi_log, (unsigned long)(msg & 0xFF),
+               (unsigned long)((msg >> 8) & 0xFF), (unsigned long)((msg >> 16) & 0xFF));
+        return;
+    }
     uint8_t b[4] = { (uint8_t)msg, (uint8_t)(msg >> 8), (uint8_t)(msg >> 16), 0xAA };
     s_sound_hash = fnv(s_sound_hash, b, 4);
 }
@@ -122,10 +132,39 @@ static void file_path(const char *name, char *out, size_t max)
     strncat(out, name, max - strlen(out) - 1);
 }
 
+/* --eeprom: saves go into one 2 KB image (as on the N64), kept in OUTDIR/EEPROM.BIN */
+static int s_eeprom;
+static uint8_t s_image[SAVE_IMAGE_BYTES];
+
+static void eeprom_open(void)
+{
+    char path[512];
+    FILE *f;
+
+    file_path("EEPROM.BIN", path, sizeof(path));
+    f = fopen(path, "rb");
+    if (f == NULL || fread(s_image, 1, sizeof(s_image), f) != sizeof(s_image)) {
+        save_image_blank(s_image);           /* a new cartridge */
+    } else {
+        save_image_check(s_image);
+    }
+    if (f != NULL) fclose(f);
+}
+
 bool Platform_FileWrite(const char *name, const void *buf, uint32_t len)
 {
     char path[512];
     FILE *f;
+
+    if (s_eeprom) {
+        if (!save_image_write(s_image, name, buf, len, NULL, NULL)) return false;
+        file_path("EEPROM.BIN", path, sizeof(path));
+        f = fopen(path, "wb");
+        if (f == NULL) return false;
+        fwrite(s_image, 1, sizeof(s_image), f);
+        fclose(f);
+        return true;
+    }
 
     file_path(name, path, sizeof(path));
     f = fopen(path, "wb");
@@ -140,6 +179,8 @@ uint32_t Platform_FileRead(const char *name, void *buf, uint32_t max_len)
     char path[512];
     FILE *f;
     size_t n;
+
+    if (s_eeprom) return save_image_read(s_image, name, buf, max_len);
 
     file_path(name, path, sizeof(path));
     f = fopen(path, "rb");
@@ -238,6 +279,18 @@ int main(int argc, char **argv)
     int n;
     int a;
 
+    if (argc == 6 && strcmp(argv[1], "--music") == 0) {
+        /* --music PAK NAME SEQ TICKS: play one song and print its MIDI messages
+         * (tools/check.py compares them with tools/xmi2mid.py) */
+        char mis[32] = "";
+        const char *slash = strchr(argv[3], '/');
+        int ticks = atoi(argv[5]);
+        if (!pak_open_file(argv[2]) || slash == NULL || slash - argv[3] >= (long)sizeof(mis) || slash[1] != 'M') return 1;
+        memcpy(mis, argv[3], (size_t)(slash - argv[3]));
+        if (!pw_music_play(mis, atoi(slash + 2), atoi(argv[4]))) return 1;
+        for (s_midi_log = 0; s_midi_log < ticks; s_midi_log++) pw_music_tick();
+        return 0;
+    }
     a = 1;
     pw_play_set_intro(false);
     for (;;) {
@@ -257,6 +310,9 @@ int main(int argc, char **argv)
         } else if (argc > a && strcmp(argv[a], "--mem") == 0) {
             s_mem = 1;                          /* print the arena's peak use at the end (stderr) */
             a++;
+        } else if (argc > a && strcmp(argv[a], "--eeprom") == 0) {
+            s_eeprom = 1;                       /* saves in one 2 KB image, as on the N64 */
+            a++;
         } else if (argc > a && strcmp(argv[a], "--intro") == 0) {
             pw_play_set_intro(true);
             a++;
@@ -265,7 +321,7 @@ int main(int argc, char **argv)
         }
     }
     if (argc < a + 3) {
-        fprintf(stderr, "usage: pickle_headless [--viewer] [--intro] [--trace] [--hash] [--festive 0|1] PAK OUTDIR SCRIPT\n");
+        fprintf(stderr, "usage: pickle_headless [--viewer] [--intro] [--trace] [--hash] [--mem] [--eeprom] [--festive 0|1] PAK OUTDIR SCRIPT\n");
         return 2;
     }
     if (!pak_open_file(argv[a])) {
@@ -274,6 +330,7 @@ int main(int argc, char **argv)
     s_outdir = argv[a + 1];
     s_out_dir = s_outdir;
     script = argv[a + 2];
+    if (s_eeprom) eeprom_open();
     if (!pw_game_init()) {
         fprintf(stderr, "game init failed\n");
         return 1;
@@ -329,6 +386,13 @@ int main(int argc, char **argv)
             s_buttons = 0;
         } else if (script[i] == 'p') {           /* p = start every moving platform */
             pw_play_debug_post(-91);
+            s_buttons = 0;
+        } else if (strchr("omtxvw", script[i]) != NULL) {
+            /* o = stand on a moving platform, m = hit every monster, t = take every
+             * pickup, x / v = the exit's near / far corner, w = every SaladShooter */
+            static const char k_ch[] = "omtxvw";
+            static const int k_msg[] = { -90, -89, -88, -87, -86, -85 };
+            pw_play_debug_post(k_msg[strchr(k_ch, script[i]) - k_ch]);
             s_buttons = 0;
         } else if (script[i] == 'g') {           /* g = one key of each colour */
             pw_play_debug_post(-93);

@@ -109,6 +109,9 @@ void pw_monsters_draw(const pw_monsters *mo, uint8_t *fb, const pw_rect *view,
 // Moves the burst animation on (once per frame, after drawing).
 void pw_monsters_end_frame(pw_monsters *mo, int cam_x, int cam_y);
 
+// Test hook: hits every monster once, as if a vegetable had reached it.
+void pw_monsters_hit_all(pw_monsters *mo, pw_level *lv, const pw_player *p, pw_items *it);
+
 // Takes entry n out of the list of cells redrawn every frame; window aliens
 // whose entry is after `limit` move down one.
 void pw_monsters_anim_remove(pw_monsters *mo, pw_level *lv, int n, int limit);

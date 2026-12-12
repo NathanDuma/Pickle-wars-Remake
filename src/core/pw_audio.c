@@ -15,8 +15,8 @@ enum {
     SAMPLE_VOLUME   = 160,           // (sample - 128) * this
 };
 
-#define PC_TIMER_HZ 1193182L         // the PC's programmable timer
-#define TICK_DIVISOR 9941.0          // the game's timer tick: 1193182 / 9941 = 120 Hz
+#define PC_TIMER_HZ 1193182u         // the PC's programmable timer
+#define TICK_DIVISOR 9941u           // the game's timer tick: 1193182 / 9941 = 120 Hz
 
 // The speaker bank: "SND" header (16 bytes, sound count at byte 8), then 16
 // bytes per sound: offset of its tone list (16 bits), priority (byte 2), ...
@@ -164,7 +164,9 @@ static int speaker_sample(int rate)
     if (s_tone_offset == 0) {
         return 0;
     }
-    uint32_t tick_len = (uint32_t)(((double)rate * TICK_DIVISOR / PC_TIMER_HZ) * 65536.0);
+    // one timer tick in output samples, in 1/65536ths (whole numbers only; the
+    // same as the floating-point sum for every common rate)
+    uint32_t tick_len = (uint32_t)((uint64_t)rate * TICK_DIVISOR * 65536u / PC_TIMER_HZ);
     if (s_tick_pos == 0) {           // start of a tick: read its tone
         if (s_tone_offset + 1 >= s_bank_len) {
             s_tone_offset = 0;
@@ -187,8 +189,8 @@ static int speaker_sample(int rate)
     if (s_divisor == 0) {
         return 0;
     }
-    uint32_t freq = (uint32_t)(PC_TIMER_HZ / s_divisor);
-    s_wave_phase += (uint32_t)(((double)freq / rate) * 65536.0);
+    uint32_t freq = PC_TIMER_HZ / s_divisor;
+    s_wave_phase += (uint32_t)((uint64_t)freq * 65536u / (uint32_t)rate);
     return (s_wave_phase & 0x8000u) ? SPEAKER_VOLUME : -SPEAKER_VOLUME;
 }
 

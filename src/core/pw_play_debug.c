@@ -67,6 +67,30 @@ void pw_play_debug_post(int msg)
         pw_platforms_start_all(&game.plat, &game.world.lv);
         return;
     }
+    if (msg == -90) {                       // test: stand on the first moving platform
+        const pw_platform *q = game.plat.num_h > 0 ? &game.plat.h[0] :
+                               game.plat.num_v > 0 ? &game.plat.v[0] : NULL;
+        if (q != NULL) pw_player_place(&game.player, &game.world.lv, q->x, q->y + 1);
+        return;
+    }
+    if (msg == -89) {                       // test: hit every monster once
+        pw_monsters_hit_all(&game.mon, &game.world.lv, &game.player, &game.items);
+        return;
+    }
+    if (msg == -88) {                       // test: take every pickup
+        pw_items_take_all_pickups(&game.items, &game.world.lv, &game.player);
+        return;
+    }
+    if (msg == -87 || msg == -86) {         // test: the exit's near / far corner
+        const pw_level *lv = &game.world.lv;
+        if (msg == -87) pw_player_place(&game.player, lv, lv->exit_x - 2, lv->exit_y + 5);
+        else            pw_player_place(&game.player, lv, lv->exit_x + 2, lv->exit_y + 7);
+        return;
+    }
+    if (msg == -85) {                       // test: every SaladShooter
+        game.items.shooters = game.items.shooters_needed;
+        return;
+    }
     if (msg == -93) {                       // test: one key of each colour
         int c;
         for (c = 0; c < 4; c++) game.items.keys[c]++;

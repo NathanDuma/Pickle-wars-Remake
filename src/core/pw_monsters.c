@@ -331,6 +331,13 @@ static void hit_mob(pw_monsters *mo, pw_level *lv, const pw_player *p, pw_items 
     it->hud_dirty = true;
 }
 
+void pw_monsters_hit_all(pw_monsters *mo, pw_level *lv, const pw_player *p, pw_items *it)
+{
+    for (int i = 0; i < mo->count; i++) {
+        hit_mob(mo, lv, p, it, i);
+    }
+}
+
 // Does a vegetable hit monster m? If so, hits it and returns true.
 static bool shots_hit(pw_monsters *mo, pw_level *lv, const pw_player *p, pw_items *it, int i)
 {

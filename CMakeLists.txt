@@ -47,8 +47,12 @@ set(PW_PAK_SRC src/platform/pak_mem.c)
 # ---------------------------------------------------------------------------
 # Headless test runner (no dependencies)
 # ---------------------------------------------------------------------------
-add_executable(pickle_headless src/platform/platform_headless.c ${PW_PAK_SRC})
+add_executable(pickle_headless src/platform/platform_headless.c src/platform/save_image.c ${PW_PAK_SRC})
 target_link_libraries(pickle_headless PRIVATE pwcore)
+
+# Checks of the N64 save image (run by tools/check.py)
+add_executable(test_save_image tests/test_save_image.c src/platform/save_image.c)
+target_include_directories(test_save_image PRIVATE src/platform)
 
 # ---------------------------------------------------------------------------
 # SDL2 game (Windows / macOS / Linux)

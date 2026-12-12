@@ -93,13 +93,10 @@ After each module you get a short summary of what changed. Play the Windows buil
 - The Santa suit, switched off and so outside the tests, was checked separately by forcing it on in the old and new code: identical frames.
 - Addresses from the original are in `re/NOTES.md`.
 
-Known gaps in the tests, found by breaking rules on purpose (the test still passed):
-- the blink time after touching a hazard, and riding a moving platform;
-- the exit door's reach, and a warp whose two ends are the same place (no level has one);
-- a fainted pickle getting up (about 5,400 frames), the bonus for the last mail machine, a rare drift case;
-- an animation that repeats forever in a cinematic;
-- the 1000-point pickup.
-They are worth a playtest; new tests can be added for any of them.
+Known gaps in the tests, found by breaking rules on purpose (the test still passed), and what became of them:
+- Now tested (each rule broken on purpose again, and a test fails): the hurt blink on Easy (`easy`), riding a platform to the right (`ride_NN`, a hook `o` that puts the player on the first platform), the exit's reach at its near and far corners and "all SaladShooters" meaning exactly all (`exit_NN`, hooks `x`, `v`, `w`), an Easy pickle getting up after 600 moves, about 5,400 frames (`easy`), the 5,000-point bonus for the last mail machine (`hit_all_NN`, hook `m`), every pickup (`pickups_NN`, hook `t`), and the best level and mail count in a save (`save_restore_2`).
+- Can't happen with the game's data, so no test can reach them: a warp whose two ends are the same place (checked: no level has one), an animation that repeats forever in a cinematic (code 0x9B; no cinematic uses it), and the 1000-point score (it is in the table, but nothing in the game awards it, here or, as far as found, in the original).
+- Still open: a rare drift case of the mail machines.
 
 ---
 
@@ -150,7 +147,7 @@ Results (measured with the headless runner, which now has `--mem`):
 - **Memory.** The level arena never holds more than 386 KB (level 28, and the Language menu), over every test, so it shrank from 2 MB to 512 KB. All the core's fixed memory (arena, cinematic pages, sounds, music, texts, game state) is now 1.57 MB, and its code about 100 KB on the PC. With two 320x240 16-bit frame buffers (300 KB) and the N64 libraries and audio heap, that fits the 4 MB console with room to spare: no Expansion Pak needed. The level viewer (85 KB) can stay out of the N64 build.
 - **Data access.** The core reaches the pak only through the `Platform_Asset*` / `Platform_LoadAsset` calls, which copy into the core's own buffers, so the N64 can DMA each asset from ROM. Saves, high scores and settings go through `Platform_FileRead` / `Platform_FileWrite` only.
 - **Screen, timing, input.** Already as planned: a 320x200 8-bit frame plus palette, `Platform_TicksDue()` for the 120 Hz tick, and `PW_BTN_*` buttons.
-- **Floating point.** None in the game logic. `pw_audio.c` uses `double` twice to work out sound timing; the N64 has an FPU and will play sound its own way.
+- **Floating point.** None anywhere in the core now: the two `double` sums in `pw_audio.c` (sound timing) became whole-number sums, checked to give the same result for every tone at every common sample rate.
 - **Byte order.** Every multi-byte read and write of game data goes through the `pw_read_*_le` / `pw_write_*_le` helpers (checked: no pointer casts, unions or `memcpy` into wider types). The test runner's sound checksum now reads samples as little-endian bytes, so a big-endian machine gives the same checksums. **Not yet run:** this workspace has no MIPS compiler or QEMU and can't install one, so the big-endian test run waits for the N64 toolchain.
 
 **Done when:** `check.bat` passes (yes), peak memory fits the budget (yes), and the big-endian test run matches (waiting for a MIPS toolchain).
@@ -169,9 +166,9 @@ n64/spec               ROM layout (code, then pw.pak as raw data)
 
 - **Toolchain:** modern GCC (mips64-elf, the ModernSDK setup) with libultra and NuSystem, as in Bow and Arrow 64, compiling C11 with `-mabi=32`.
 - **Graphics:** convert the 8-bit frame to 16-bit through the palette each frame, into NuSystem's frame buffers.
-- **Sound:** sound effects through the N64 audio library; the XMIDI music converted to MIDI at build time for the sequence player.
+- **Sound:** sound effects through the N64 audio library; the XMIDI music converted to MIDI at build time for the sequence player. The converter is ready: `tools/xmi2mid.py` plays each of the 57 songs the way the game's player does and writes standard MIDI files (to `build/music`, not committed). Every message of every song matches the game's own player; `check.py` keeps checking three of them. No song loops forever inside itself, so the files need no loop markers (the tool would add controllers 102/103, to be checked against the N64 SDK).
 - **Controller:** stick and D-pad move, A jumps, B throws, Start is the menu, C-up/C-down look up/down, Z is Enter (doors and the exit).
-- **Saves:** everything in the cartridge EEPROM, no Controller Pak. Today's save data is 9 saved games (37 bytes each), the high scores (140 bytes) and the settings (13 bytes): 486 bytes, or 520 once each is rounded up to EEPROM's 8-byte blocks. That is just over the 4 Kbit EEPROM (512 bytes), so the ROM uses the 16 Kbit EEPROM (2 KB), which the EverDrive 64 and emulators support. The save layout gets a small header with a version number and a checksum, so a blank or damaged EEPROM is detected and reset.
+- **Saves:** everything in the cartridge EEPROM, no Controller Pak. Ready: `src/platform/save_image.c` packs every file the game saves into one 2 KB image: the settings (13 bytes), 11 saves of 37 bytes (the player's 9, "Last game played" and the level-start save) and the high scores (140 bytes), each with its length and starting on an 8-byte EEPROM block, after a 16-byte header ("PWSV", version, checksum). 616 bytes in all: too big for the 4 Kbit EEPROM (512 bytes), so the ROM uses the 16 Kbit one (2 KB), which the EverDrive 64 and emulators support. A blank, damaged or older image reads as "no saves". The N64 platform only has to read the EEPROM into the image at start-up and write back the header blocks and the file's blocks after each save. Tested here: `tests/test_save_image.c` (run by `check.py`), and `pickle_headless --eeprom`, which runs the save, settings and language tests through the image and must give exactly the same results as with files.
 - **Christmas date:** from the EverDrive 64 real-time clock when there is one; otherwise off, or a menu switch.
 - **ROM:** the pak is placed in the ROM after the code and read by DMA, one asset at a time.
 

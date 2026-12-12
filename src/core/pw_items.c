@@ -205,6 +205,17 @@ static void clear_foreground(pw_level *lv, int c, int last_tile)
     }
 }
 
+void pw_items_take_all_pickups(pw_items *it, pw_level *lv, const pw_player *p)
+{
+    for (int r = 0; r < grid_h(lv) - 1; r++) {
+        for (int col = 0; col < 2 * lv->width - 1; col++) {
+            if (*grid_cell(lv, col, r) >= GRID_PICKUP) {
+                take_pickup(it, lv, p, col, r);
+            }
+        }
+    }
+}
+
 bool pw_items_door_step(pw_items *it, pw_level *lv)
 {
     int step = it->door_step;
@@ -265,24 +276,10 @@ void pw_items_finish_warp(pw_items *it, pw_level *lv, pw_player *p)
     const pw_level_warp *w = &lv->warps[n];
     // Out at the other end from the one the player stands at.
     if (w->x1 >= p->cell_x - 2 && w->x1 <= p->cell_x + 2 && w->y1 == p->cell_y - 2) {
-        p->cell_x = (int16_t)(w->x2 - 2);
-        p->cell_y = (int16_t)w->y2;
+        pw_player_place(p, lv, w->x2 - 2, w->y2);
     } else {
-        p->cell_x = (int16_t)(w->x1 + 2);
-        p->cell_y = (int16_t)w->y1;
+        pw_player_place(p, lv, w->x1 + 2, w->y1);
     }
-    // Centre the view on the player, inside the level (38 x 18 cells are visible).
-    // The upper limit is applied last, as in the original.
-    int cam_x = p->cell_x - 18;
-    cam_x = cam_x < 0 ? 0 : cam_x;
-    cam_x = cam_x > 2 * lv->width - 38 ? 2 * lv->width - 38 : cam_x;
-    int cam_y = p->cell_y - 10;
-    cam_y = cam_y < 0 ? 0 : cam_y;
-    cam_y = cam_y > 2 * lv->height - 18 ? 2 * lv->height - 18 : cam_y;
-    p->cam_x = (int16_t)cam_x;
-    p->cam_y = (int16_t)cam_y;
-    p->scr_x = (int16_t)((p->cell_x - p->cam_x + 1) * 8 + 12);
-    p->scr_y = (int16_t)((p->cell_y - p->cam_y) * 8 + 19);
 }
 
 static void hurt(pw_items *it)

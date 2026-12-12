@@ -81,6 +81,24 @@ void pw_player_spawn(pw_player *p, const pw_level *lv)
     p->facing_left = true;
 }
 
+void pw_player_place(pw_player *p, const pw_level *lv, int cell_x, int cell_y)
+{
+    p->cell_x = cell_x;
+    p->cell_y = cell_y;
+    // Centre the view on the player, inside the level (38 x 18 cells are visible).
+    // The upper limit is applied last, as in the original.
+    int cam_x = p->cell_x - 18;
+    cam_x = cam_x < 0 ? 0 : cam_x;
+    cam_x = cam_x > 2 * lv->width - 38 ? 2 * lv->width - 38 : cam_x;
+    int cam_y = p->cell_y - 10;
+    cam_y = cam_y < 0 ? 0 : cam_y;
+    cam_y = cam_y > 2 * lv->height - 18 ? 2 * lv->height - 18 : cam_y;
+    p->cam_x = cam_x;
+    p->cam_y = cam_y;
+    p->scr_x = (p->cell_x - p->cam_x + 1) * 8 + 12;
+    p->scr_y = (p->cell_y - p->cam_y) * 8 + 19;
+}
+
 static void climb_step(pw_player *p)
 {
     if (++p->climb_phase >= 2) {

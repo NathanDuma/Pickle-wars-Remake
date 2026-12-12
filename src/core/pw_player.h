@@ -73,6 +73,10 @@ typedef struct {
 // Puts the player at the level's start and places the camera.
 void pw_player_spawn(pw_player *p, const pw_level *lv);
 
+// Puts the player at grid cell (cell_x, cell_y) with the view centred on it,
+// inside the level (a warp, and the test hooks).
+void pw_player_place(pw_player *p, const pw_level *lv, int cell_x, int cell_y);
+
 // One frame of movement.
 void pw_player_update(pw_player *p, const pw_level *lv, const pw_player_input *in,
                       pw_player_events *ev);

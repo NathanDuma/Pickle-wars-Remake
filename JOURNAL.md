@@ -891,3 +891,14 @@ Ported as `pw_items.key_panel` + `draw_hud`. Headless test key `g` gives one key
 - The core's fixed memory is 1.57 MB in all; the N64's 4 MB is enough without the Expansion Pak.
 - No pointer casts, unions or wide `memcpy` on game data; only `pw_audio.c` uses floating point (sound timing). The headless sound checksum is now computed from little-endian bytes, so it is the same on a big-endian machine.
 - Not done here: a big-endian test run (no MIPS compiler or QEMU in this workspace, and installing is blocked).
+
+## Phase 4 follow-ups: test gaps, N64 saves, music converter
+
+- **Test gaps closed.** New test hooks in the headless runner: `o` (stand on the first moving platform), `m` (hit every monster once), `t` (take every pickup), `x`/`v` (the exit's near/far corner), `w` (every SaladShooter). New tests: `easy` (the Easy hurt blink, and an Easy pickle waking after 600 moves), `ride_NN`, `hit_all_NN`, `pickups_NN`, `exit_NN` (all 42 levels each), `save_restore_2`, `config_restore`. 365 tests, about 25 seconds.
+- Each gap was checked by breaking the rule on purpose before and after: every one now fails a test. Two findings: the hurt blink and the faint time on Easy were never tested (the tests play on Medium), and a speech bubble left open stops the game frames, so a test has to close it before waiting.
+- Three gaps can't be tested because the game never reaches them: no level has a warp with both ends in the same place, no cinematic uses the "repeat forever" animation code (0x9B), and nothing awards the 1000-point score (it is only in the points table). Possible Cutting Room Floor material.
+- The warp's placement code became `pw_player_place()`, which the test hooks use too.
+- **Sound timing without floating point**: whole-number sums, checked equal to the old floating-point ones for all 65,535 tones at 8,000 to 96,000 Hz.
+- **EEPROM save image** (`src/platform/save_image.c`): 616 bytes in a 2 KB image with a checked header. `pickle_headless --eeprom` uses it; the `eeprom_*` tests must match the file-based ones exactly. `tests/test_save_image.c` checks blank, damaged and other-version images, every file name, and too-long files.
+- **XMIDI to MIDI** (`tools/xmi2mid.py`): writes all 57 songs as standard MIDI. The tool plays the songs with the same rules as the game; all messages of all songs match the C player (`pickle_headless --music` prints them). `check.py` checks three songs every run.
+- All passes here (also under AddressSanitizer + UBSan) and on Windows.

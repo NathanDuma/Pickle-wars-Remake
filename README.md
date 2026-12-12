@@ -65,6 +65,8 @@ whenever a file in `assets\` or `tools\` changes, so editing a PNG and running `
 `pickle.exe --viewer` (or `run.bat -Viewer`) starts the **level viewer**: arrows scroll, PgUp/PgDn change level, Enter switches to the
 screen browser (Left/Right screen, Up/Down palette).
 
+`tools/xmi2mid.py` writes the game's music as standard MIDI files to `build\music` (for the N64 version; they hold the game's music, so they stay out of the repo).
+
 `pickle.exe --debug` is for testing: **F9** jumps to the level before and **F10** to the next one, through all
 three episodes (instead of opening help). Not during cutscenes or the demo.
 
