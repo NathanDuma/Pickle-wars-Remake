@@ -167,6 +167,7 @@ void game_open_menu_id(int ask)
         "Language"                                  // ours
     };
     static const char *const k_lang[2] = { "English", "Romanian" };
+    static const char *const k_continue[2] = { "Continue last game", "New game" };
     static const char *const k_diff[3] = { "Easy", "Medium", "Hard" };
     static const char *const k_sound[4] = {
         "Sound & music on", "Music off", "All sound off", "Choose new soundcard"
@@ -186,6 +187,9 @@ void game_open_menu_id(int ask)
         break;
     case ASK_OPTIONS:
         set_menu_except("  OPTIONS", k_opts, 8, (1u << 4) | (1u << 5));  // keyboard, joystick
+        break;
+    case ASK_CONTINUE:
+        set_menu("  PLAY GAME", k_continue, 2);
         break;
     case ASK_LANGUAGE:
         set_menu("LANGUAGE", k_lang, 2);
@@ -268,8 +272,20 @@ void game_menu_done(int r)
         break;
     case ASK_MAIN:
         switch (r) {
+        case 0: {
+            // With no keyboard (the N64) there is no Quit, which is when the
+            // original writes "Last game played"; the game saves it at every
+            // level start instead (game_start_level), and Play game offers it.
+            char name[24];
+            if (!game.played && !Platform_HasKeyboard() && game_peek_save(0, name)) {
+                game_from_menu(ASK_MAIN);
+                game_open_menu_id(ASK_CONTINUE);
+                break;
+            }
+            game.played = true;                     // back to the game
+            break;
+        }
         case -1:
-        case 0:
             game.played = true;                     // back to the game
             break;
         case 1:                                     // Instructions
@@ -396,6 +412,15 @@ void game_menu_done(int r)
                 game.msp = 0;                          // straight back into the game
                 game.played = true;
             }
+        }
+        break;
+    case ASK_CONTINUE:
+        if (r == 0 && game_read_save(0)) {          // as Restore game
+            game_write_save(10, "");
+        }
+        if (r >= 0) {                               // either way, into the game
+            game.msp = 0;
+            game.played = true;
         }
         break;
     case ASK_SAVE_NAME:

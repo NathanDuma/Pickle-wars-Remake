@@ -949,3 +949,8 @@ Ported as `pw_items.key_panel` + `draw_hud`. Headless test key `g` gives one key
 - The speed meter is hidden at start; L + R + C-up shows or hides it.
 - Help with no keyboard is a page of our own (`assets/n64/N64HELP.txt`, Romanian in `assets/lang/ro/N64HELP.txt`, both written for this port): the buttons, typing names, and the game's tips in new words. `build_pak.py` adds `assets/n64/*.txt` as `N64/<name>`; `data/pw.pak` was rebuilt from the original files: the same 299 assets byte for byte, plus the two pages.
 - 367 tests pass. (Two Christmas tests needed re-recording in Claude's workspace only: its copy of the pak had the older can sprite.)
+
+## N64 port, autosave (15 Dec)
+
+- The original saves "Last game played" (slot 0) only when you quit, and it shows up in Restore game; the N64 has no Quit, so that never happened. With no keyboard, slot 0 is now written at every level start of a game being played (not in demos, and not when a game over reloads level 1, which clears "played" first). Play game, when slot 0 exists and no game is under way, opens a small menu: "Continue last game" (as Restore game: that level with the score, carrots and vegetables it began with) or "New game". The PC keeps the original's behaviour. Romanian: "JOACĂ", "Continuă ultimul joc", "Joc nou" (added to `extracted/ro_src/ui.py`; `strings.txt` regenerated, only those three lines new).
+- New test `no_keyboard_autosave`: three runs of the game sharing one save folder, like switching the N64 off and on (check.py already ran a list of scripts in one folder), plus its EEPROM twin. 369 tests pass.

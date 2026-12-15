@@ -159,9 +159,19 @@ def tests():
                                + 'C' + dots(3) + 'U.U.E' + dots(80)
                                + 'C' + dots(3) + 'D.X' + dots(10)
                                + 'C' + dots(3) + 'y' + dots(200))
+    # the N64's autosave, over three power-ons with the same saves: play
+    # (Play game, the refill, finish level 1 with the level chooser: level 2's
+    # start saves "Last game played"); then Play game offers it: Continue
+    # (back on level 2 with the refill's carrots); then New game (level 1)
+    start = dots(3) + 'X' + dots(4) + 'X' + dots(8) + 'E' + dots(10)    # skip the intro, Play game
+    t['no_keyboard_autosave'] = (['--intro', '--no-keyboard'], [
+        start + 'G' * 6 + dots(10) + 'C...y' + dots(30) + 'X..' * 6 + dots(60),
+        start + 'E' + dots(40),
+        start + 'D.E' + dots(40)])
     # the same tests with the saves in one 2 KB image, as on the N64 (EEPROM):
     # they must give exactly the same results as with files
-    for base in ('save_restore', 'save_restore_2', 'config_restore', 'menu_options_6', 'menu_options_7', 'lang_romanian', 'keys'):
+    for base in ('save_restore', 'save_restore_2', 'config_restore', 'menu_options_6', 'menu_options_7', 'lang_romanian', 'keys',
+                 'no_keyboard_autosave'):
         opts, script = t[base]
         t[EEPROM + base] = (opts + ['--eeprom'], script)
     return t

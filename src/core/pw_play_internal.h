@@ -25,7 +25,8 @@ enum { MODAL_NONE, MODAL_MSGBOX, MODAL_BUBBLE, MODAL_TEXTWIN, MODAL_MENU, MODAL_
        MODAL_INPUT, MODAL_SCORES, MODAL_NOTE, MODAL_REDEFINE, MODAL_CHEAT };
 // what a menu / yes-no box / input is for
 enum { ASK_QUIT, ASK_SOUND, ASK_MAIN, ASK_OPTIONS, ASK_DIFFICULTY, ASK_SAVE, ASK_RESTORE,
-       ASK_SAVE_NAME, ASK_HIGH_NAME, ASK_TRY_AGAIN, ASK_JOYSTICK, ASK_LANGUAGE };
+       ASK_SAVE_NAME, ASK_HIGH_NAME, ASK_TRY_AGAIN, ASK_JOYSTICK, ASK_LANGUAGE,
+       ASK_CONTINUE };   // ours: continue the autosave or start a new game (no keyboard)
 enum { AFTER_MENU, AFTER_LEVEL, AFTER_STORY, AFTER_ATTRACT, AFTER_GAME_END, AFTER_TRY_AGAIN };
 #define CQ_WIPE (-2)                        // queue item: the level-end wipe
 

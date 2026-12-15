@@ -64,6 +64,8 @@ The ROM needs no Expansion Pak.
 
 Controls on the N64: stick or D-pad to move, **A** jump, **B** throw, **Start** = Enter (menus, doors, messages), **Z** = the menu (Esc), **C-up/C-down** look up/down, **R** = Yes, **L** = No, **C-left** sound on/off, **C-right** help. To type a name: up/down change the letter, right adds a letter, left deletes, Start when done. Help (C-right, or Instructions in the menu) is a page of our own that names the controller's buttons (`assets/n64/N64HELP.txt`, and its Romanian version).
 
+Saving on the N64: the game saves itself at the start of every level (as "Last game played", which the PC version writes when you quit). When there is such a save, Play game asks whether to continue it or start a new game. Save game / Restore game in Game options work as on the PC, with nine slots.
+
 Cheats and extras on the N64: hold **L + R**, then press **Z** for the E+L+M cheat (20 carrots, 20 more vegetables, score back to 0), **C-down** for the A+R+C cheat (a level chooser: up/down pick the level, Start goes there, R finishes this level, Z closes it), or **C-up** to show or hide the speed meter (milliseconds spent per frame on game ticks, drawing and the picture, and missed frames). While L and R are both held no other button counts.
 
 ## Our own assets (`assets/`)

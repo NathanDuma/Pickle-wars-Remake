@@ -98,6 +98,7 @@
 195AD8C0	                                Arcadia...n-am auzit de ea.
 19AAB77E	Mașina Apocalipsei e pe Puzzle...S-au dus
 19E32681	                 Nu-i rău...pentru o fată.
+1A815011	 Joc nou
 1ADF72EE	Eroi?
 1B274F51	                                          Bietul Mic Zyg...
 1B43592B	   Alo? Alo?
@@ -348,6 +349,7 @@
 5DD52E2E	                                                      Mi-e frică!
 5DE77C15	preda săptămâna viitoare. Tu ce zici?
 5DECAE12	                        cu sos italienesc, te rog.
+5EC693DE	Continuă ultimul joc
 5F1DD9CD	Bine, dar mai întâi o salvez pe Linda.
 5F5C2A2E	                                 Alo?
 5F69943B	Pornesc secvența de lansare...
@@ -922,6 +924,7 @@ F9DF5CA8	            Introduceți 350 de credite pentru
 F9EDFE5F	                                      Dave...nu pot...
 F9FC49CE	Tasta pentru stânga
 FA042C32	        un dezastru din tot universul.
+FA1AF4BB	      JOACĂ
 FA70AC2F	                        Nu e un joc?
 FA77787D	  OPȚIUNI
 FA9158B7	Artiști:

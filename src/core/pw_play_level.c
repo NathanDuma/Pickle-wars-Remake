@@ -46,6 +46,11 @@ void game_start_level(int index)
     game.saved_ammo = game.items.ammo;
     game.anim_ctr = 0;
     game.need_caption = true;
+    // ours: with no keyboard (the N64), no Quit to save "Last game played",
+    // so it is saved here, at every level start of a game being played
+    if (!Platform_HasKeyboard() && game.played && !game.demo) {
+        game_write_save(0, "Last game played");
+    }
 }
 
 // the custom keys (they are checked before the fixed ones, which keep working)
