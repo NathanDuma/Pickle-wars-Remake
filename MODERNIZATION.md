@@ -183,14 +183,14 @@ n64/spec               ROM layout (code, then pw.pak as raw data)
 - **Music on the N64:** the SDK comes with a General MIDI instrument bank (`GenMidiBank`), so the songs from `tools/xmi2mid.py` can play through the sequence player with it. Sound effects (the PC speaker tones and the digitized sounds) can be mixed in software into the audio library's output.
 - **ROM:** the pak is placed in the ROM after the code and read by DMA, one asset at a time.
 
-**Status (15 Dec): the ROM runs in an emulator** (`build/n64/pickle.z64`, about 9.7 MB): picture, controller, music and sound effects work; it still feels a little choppy. Not yet tried on a real N64. What is in it:
+**Status (15 Dec): the ROM runs in an emulator at a steady 60 frames a second** (`build/n64/pickle.z64`, about 9.7 MB; the speed meter shows no missed refreshes): picture, controller, music and sound effects work. Not yet tried on a real N64. What is in it:
 
 | Part | How | Checked how |
 |------|-----|-------------|
 | Start-up, threads | NuSystem, from the sample `nu0` (`n64/asm`, `n64/pickle.ld`, `n64/pickle.mk`); the game runs inside NuSystem's refresh callback; a fault thread keeps a crash box on screen | runs in the emulator |
 | Game data | `data/pw.pak` in its own ROM segment, read one asset at a time by DMA (`src/platform/pak_rom.c`) | `test_n64_logic` reads all 299 assets through 8-byte-aligned "cartridge" reads and compares them with the PC reader |
-| Picture | each refresh, the 8-bit picture is turned into the next 16-bit frame buffer through the palette, with black bars (`n64_logic.c`) | `test_n64_logic` (colours, bars, every pixel in place); speed untested |
-| Timing | 120.03 game ticks a second from the CPU clock (`osGetTime`), at most 8 per refresh, so a missed refresh doesn't slow the game | `test_n64_logic`; in the emulator |
+| Picture | the RDP draws the 8-bit picture into the 16-bit frame buffer, 6 rows at a time from texture memory, with the palette as its colour lookup table (copy mode); the CPU only makes the 256-colour table (`n64_make_lut`). Black bars cleared once. The CPU conversion (`n64_blit`) remains for after a crash | `test_n64_logic` (colours, bars, every pixel of the CPU path); the RDP path by eye in the emulator; 60 fps with no missed refreshes |
+| Timing | game ticks by refresh count: exactly 2 per refresh at 60 Hz (120 Hz, the original's 120.03 rounded), 2.4 at 50 Hz; missed refreshes caught up | `test_n64_logic` (always 2 at 60 Hz; 120 a second at both rates) |
 | Controller | stick or D-pad move, A jump, B throw, Start = Enter, Z = Esc (menu), C-up/C-down look, R = Yes, L = No, C-left sound on/off, C-right help | `test_n64_logic`; buttons checked against libultra's numbers when compiling |
 | Names | a letter picker: up/down change the letter, right adds one, left deletes, Start | `test_n64_logic` types "B9" |
 | Menus | no "Quit", "Keyboard redefine", "Joystick" or sound card choice when there is no keyboard (`Platform_HasKeyboard`) | the `no_keyboard_menus` test (headless `--no-keyboard`) |
@@ -199,7 +199,7 @@ n64/spec               ROM layout (code, then pw.pak as raw data)
 | Sound effects | as with a sound card: the recorded ones (X1..X18, like "OOPS") from a 16-bit copy in the ROM (`tools/n64_samples.py`) on NuSystem's sound player, the core still choosing which plays (`pw_audio_external_samples`, `pw_audio_sample_step`); the rest as PC speaker tones, notes of a square-wave instrument over a silent song on sequence player 1 | `test_n64_logic` (start, stop, end, sound off, episode banks); speaker notes heard in the emulator, recordings not yet |
 | Memory | code and data end at 0x8021F0C0 (about 2 MB); the audio heap starts at 0x8033F800 and the frame buffers at 0x8038F800 | from the link map |
 
-Not done yet: smoother motion (the choppiness), the cheats (they are typed on a keyboard; a controller combination could replace them), help pages that name controller buttons, and anything the first test run shows.
+Not done yet: the cheats (they are typed on a keyboard; a controller combination could replace them), help pages that name controller buttons, and anything the first test run shows.
 
 Order:
 

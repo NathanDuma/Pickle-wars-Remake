@@ -35,6 +35,10 @@ enum { AFTER_MENU, AFTER_LEVEL, AFTER_STORY, AFTER_ATTRACT, AFTER_GAME_END, AFTE
 
 // All the state of the game loop.
 typedef struct {
+    // 8-byte aligned: the N64 draws it with the RDP, which needs that
+#if defined(__GNUC__)
+    __attribute__((aligned(8)))
+#endif
     uint8_t fb[PW_SCREEN_W * PW_SCREEN_H];
     pw_world world;
     pw_player player;
@@ -82,6 +86,8 @@ typedef struct {
     char cheat_buf[10];  // A-R-C cheat: typed digits
     int cheat_len;
     char cheat_note[16];  // "Level n"
+    int cheat_pick;       // A-R-C with no keyboard: the level chosen, 1..
+    bool cheat_ready;     // ... and the cheat's buttons have been let go
     bool elm_held;
     int modal;
     int modal_msg;
@@ -176,8 +182,9 @@ void game_store_score(const char *name);
 bool game_write_save(int n, const char *name);
 
 // pw_play_cheat.c
-void game_cheat_arc_tick(void);
+void game_cheat_arc_tick(uint32_t pressed);
 void game_cheat_elm(void);
+void game_cheat_pick_note(void);
 
 // pw_play_cine.c
 void game_attract_next(void);

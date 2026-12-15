@@ -926,3 +926,19 @@ Ported as `pw_items.key_panel` + `draw_hud`. Headless test key `g` gives one key
 - A crash box now stays on screen in the middle (the top of the picture is hidden by the TV's overscan) with the crashing thread, PC, RA, bad address and cause.
 - The effects sounded high and thin next to DOS, and "OOPS" was missing: DOS with a sound card plays the recorded sounds X1..X18, and the N64 had only the PC speaker beeps. Now the nine recordings are in the ROM (once, though both episode sets list them) as 16-bit samples, played on NuSystem's sound player with two handles each (a sound can restart while its last start is still stopping). The core still decides which one plays: new `pw_audio_external_samples()` and `pw_audio_sample_step()`, which tells the platform each tick what to start or stop and times the sample's end for the priorities. `pw_audio_use_samples()` is gone. The PC's sound output is unchanged (all 366 tests).
 - Open: the music sounds lower and "deflated" next to DOS (General MIDI instruments instead of the DOS sound card; to compare against the Windows build), and some choppiness.
+
+## N64 port, smoothness, step 1 (15 Dec)
+
+- Game ticks now follow NuSystem's refresh count instead of the CPU clock: exactly 2 per refresh at 60 Hz (counted at 120 Hz instead of the original's 120.03, 0.02% slower, so there is no 3-tick jump every 38 seconds), 2.4 at 50 Hz; refreshes the game missed are still caught up. An emulator's clock can jump, which made the tick count per frame wobble.
+- A frame that can't be shown (the previous one still on the RCP) is no longer drawn at all.
+- The picture conversion writes two pixels per store, and the black bars are cleared once per frame buffer at start (`n64_clear`) instead of every frame.
+- The status line is now a speed meter in milliseconds: the longest TICK, GAME (drawing the 8-bit picture) and PIC (conversion to the frame buffer) time of the last second, and MISS, the refreshes in that second with no new picture.
+
+## N64 port, smoothness, step 2 (15 Dec)
+
+- The meter in the emulator showed GAME 42 ms and PIC 23 ms (a refresh is 16.7 ms), so only about 15 pictures a second, each 8 game ticks apart: the run animation skipped frames unevenly and looked wrong. The same drawing takes about 30 µs on the PC (gprof).
+- Cause 1: `n64_libc.c` copied and cleared one byte at a time, and the game copies its 64 KB background every frame. `memcpy` / `memset` now move 16 bytes (a data cache line) per loop when aligned, and the compiler is kept from turning the loops back into calls to themselves. Checked against the PC's library for every alignment and size up to 300, with the sanitizers.
+- Cause 2: the CPU turned every pixel into 16-bit colour. Now the RDP does it: the 8-bit picture is loaded into texture memory 6 rows at a time and drawn in copy mode with the palette as a 256-colour lookup table. Load Tile, not Load Block: Load Block's line step is wrong for 320-pixel rows. The CPU path stays for after a crash (the crash box) and for a picture not 8-byte aligned; `game.fb` is now aligned to 8.
+- The SDK probe (`tools/n64_sdk_info.sh`) now also copies `gbi.h` and other headers.
+
+- Result in the emulator: every meter reading 0 (under 0.05 ms shown as 0.0 for the times), no missed refreshes: a steady 60 frames a second, and the running animation looks right.

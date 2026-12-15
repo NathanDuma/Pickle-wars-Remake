@@ -40,8 +40,12 @@ enum { N64_STICK_DEAD = 30 };
 // The 256-colour VGA palette (6-bit values) as N64 16-bit colours (RGBA5551).
 void n64_make_lut(const uint8_t palette[768], uint16_t lut[256]);
 
-// The game's 320x200 picture into a 320x240 frame buffer, with black bars
-// above and below.
+// A whole 320x240 frame buffer black (once per buffer: n64_blit leaves the
+// bars above and below the game alone).
+void n64_clear(uint16_t *out);
+
+// The game's 320x200 picture into the middle of a 320x240 frame buffer, two
+// pixels per 32-bit store. out must be 4-byte aligned (frame buffers are).
 void n64_blit(const uint8_t *fb, const uint16_t lut[256], uint16_t *out);
 
 // The controller as the game's PW_BTN_* buttons:
@@ -49,6 +53,12 @@ void n64_blit(const uint8_t *fb, const uint16_t lut[256], uint16_t *out);
 //   A jump, B throw, Start = Enter (menus, doors, messages), Z = Esc (the menu)
 //   C-up / C-down look up / down, R = Yes, L = No, C-left = sound on/off,
 //   C-right = help
+// Hold L + R, then press:
+//   Z       the E+L+M cheat (20 carrots and 20 vegetables, score back to 0)
+//   C-down  the A+R+C cheat (a level chooser: up / down, Start go, R finish
+//           this level, Z close)
+//   C-up    the speed meter on / off (the platform's own; no game button)
+// While L and R are both held, no other button counts.
 uint32_t n64_buttons(uint16_t buttons, int stick_x, int stick_y);
 
 // A PC speaker tone (a PC timer divisor, frequency 1193182 / divisor) as the
@@ -75,6 +85,9 @@ int n64_picker_next(n64_picker *p);
 
 // How many 120 Hz game ticks are due after one more screen refresh.
 // refresh_millihz: 60000 (NTSC/MPAL) or 50000 (PAL). *accum starts at 0.
+// Counted at exactly 120 Hz (the original's timer is 120.03 Hz, 0.02% faster)
+// so that at 60 Hz every refresh gets exactly 2 ticks: even motion, instead
+// of a 3-tick jump every 38 seconds.
 int n64_ticks_due(uint32_t *accum, uint32_t refresh_millihz);
 
 #endif // PW_N64_LOGIC_H

@@ -178,7 +178,7 @@ void game_modal_tick(uint32_t pressed)
         game_redefine_tick(pressed);
         break;
     case MODAL_CHEAT:
-        game_cheat_arc_tick();
+        game_cheat_arc_tick(pressed);
         break;
     case MODAL_SCORES:                                        // any key
     case MODAL_NOTE:

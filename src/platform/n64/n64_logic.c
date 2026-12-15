@@ -14,26 +14,43 @@ void n64_make_lut(const uint8_t palette[768], uint16_t lut[256])
     }
 }
 
+void n64_clear(uint16_t *out)
+{
+    memset(out, 0, (size_t)N64_SCREEN_W * N64_SCREEN_H * 2);
+}
+
+// Two 16-bit pixels as one 32-bit word, the left one first in memory.
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+#define PIXEL_PAIR(left, right) (((uint32_t)(left) << 16) | (right))
+#else
+#define PIXEL_PAIR(left, right) (((uint32_t)(right) << 16) | (left))
+#endif
+
 void n64_blit(const uint8_t *fb, const uint16_t lut[256], uint16_t *out)
 {
-    memset(out, 0, (size_t)N64_TOP * N64_SCREEN_W * 2);
-    uint16_t *p = out + N64_TOP * N64_SCREEN_W;
+    uint32_t *p = (uint32_t *)(void *)(out + N64_TOP * N64_SCREEN_W);
     const uint8_t *s = fb;
     const uint8_t *end = fb + N64_SCREEN_W * N64_GAME_H;
     while (s < end) {
-        p[0] = lut[s[0]];
-        p[1] = lut[s[1]];
-        p[2] = lut[s[2]];
-        p[3] = lut[s[3]];
+        p[0] = PIXEL_PAIR(lut[s[0]], lut[s[1]]);
+        p[1] = PIXEL_PAIR(lut[s[2]], lut[s[3]]);
+        p[2] = PIXEL_PAIR(lut[s[4]], lut[s[5]]);
+        p[3] = PIXEL_PAIR(lut[s[6]], lut[s[7]]);
         p += 4;
-        s += 4;
+        s += 8;
     }
-    memset(p, 0, (size_t)(N64_SCREEN_H - N64_TOP - N64_GAME_H) * N64_SCREEN_W * 2);
 }
 
 uint32_t n64_buttons(uint16_t buttons, int stick_x, int stick_y)
 {
     uint32_t b = 0;
+    // L + R held: the combos (n64_logic.h); nothing else, so pressing them
+    // doesn't also mean Yes, No, Esc or look
+    if ((buttons & N64_L) && (buttons & N64_R)) {
+        if (buttons & N64_Z)     b |= PW_BTN_CHEAT_ELM;
+        if (buttons & N64_CDOWN) b |= PW_BTN_CHEAT_ARC;
+        return b;
+    }
     if ((buttons & N64_DLEFT) || stick_x < -N64_STICK_DEAD)  b |= PW_BTN_LEFT;
     if ((buttons & N64_DRIGHT) || stick_x > N64_STICK_DEAD)  b |= PW_BTN_RIGHT;
     if ((buttons & N64_DUP) || stick_y > N64_STICK_DEAD)     b |= PW_BTN_UP;
@@ -151,8 +168,8 @@ int n64_picker_next(n64_picker *p)
 
 int n64_ticks_due(uint32_t *accum, uint32_t refresh_millihz)
 {
-    // the game's timer: 1193182 / 9941 = 120.03 Hz, here in millihertz
-    *accum += 120026u;
+    // the game's timer, in millihertz (see n64_logic.h)
+    *accum += 120000u;
     int n = (int)(*accum / refresh_millihz);
     *accum %= refresh_millihz;
     return n;

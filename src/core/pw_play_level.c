@@ -154,18 +154,25 @@ void game_frame(void)
             return;
         }
         // E, L and M held together (once until they are let go)
-        if (Platform_KeyHeld(PW_SC_E) && Platform_KeyHeld(PW_SC_L) && Platform_KeyHeld(PW_SC_M)) {
+        if ((Platform_KeyHeld(PW_SC_E) && Platform_KeyHeld(PW_SC_L) && Platform_KeyHeld(PW_SC_M)) ||
+            (game.buttons & PW_BTN_CHEAT_ELM)) {
             if (!game.elm_held) game_cheat_elm();
             game.elm_held = true;
         } else {
             game.elm_held = false;
         }
         // A held, then R, then C within the next timer ticks
-        if (Platform_KeyHeld(PW_SC_A) && Platform_KeyHeld(PW_SC_R) && Platform_KeyHeld(PW_SC_C)) {
+        if ((Platform_KeyHeld(PW_SC_A) && Platform_KeyHeld(PW_SC_R) && Platform_KeyHeld(PW_SC_C)) ||
+            (game.buttons & PW_BTN_CHEAT_ARC)) {
             while (Platform_GetChar() != 0) {}
             game.cheat_len = 0;
             game.cheat_buf[0] = '\0';
             game.cheat_note[0] = '\0';
+            game.cheat_pick = game.world.number + 1;
+            game.cheat_ready = false;
+            if (!Platform_HasKeyboard()) {
+                game_cheat_pick_note();
+            }
             game.modal = MODAL_CHEAT;
             return;
         }

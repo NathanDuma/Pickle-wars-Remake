@@ -41,6 +41,9 @@ enum {
     PW_BTN_QUIT      = 0x10000,    // Q: the quit box
     PW_BTN_DEBUG_PREV = 0x20000,   // F9 with --debug: the level before
     PW_BTN_DEBUG_NEXT = 0x40000,   // F10 with --debug: the next level
+    // The cheats, for a platform with no keyboard (the N64: button combos)
+    PW_BTN_CHEAT_ELM = 0x80000,    // as E + L + M held
+    PW_BTN_CHEAT_ARC = 0x100000,   // as A + R + C held: the level chooser
 };
 
 #endif // PW_TYPES_H

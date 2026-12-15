@@ -56,7 +56,16 @@ uint32_t Platform_LoadAsset(int i, void *dst, uint32_t max) { return pak_rom_loa
 
 static uint32_t s_refresh_millihz;   // 60000 or 50000
 static int s_ticks_due;
-static uint32_t s_tick_us, s_draw_us;   // how long the last ticks / drawing took
+
+// The speed meter (status_line): the longest time in the last second spent on
+// game ticks, on drawing the game's picture, and on turning it into the N64's
+// (all in microseconds), and how many refreshes in that second showed no new
+// picture. The values on screen are the last full second's.
+enum { METER_TICK, METER_GAME, METER_PIC, METER_MISS, METERS };
+static uint32_t s_meter[METERS], s_meter_shown[METERS];
+static uint32_t s_meter_frames;
+static uint32_t s_pic_us;          // PIC of this refresh
+static bool s_meter_on;            // shown (L + R + C-up); off at start
 
 int Platform_TicksDue(void)
 {
@@ -67,10 +76,22 @@ int Platform_TicksDue(void)
 
 // ---- video -----------------------------------------------------------------
 
-static Gfx s_glist[16];
-static uint16_t s_lut[256];
+// The picture goes to the screen through the RDP: the game's 8-bit picture is
+// loaded into texture memory a band of rows at a time and drawn with the
+// palette as a colour lookup table, in copy mode (4 pixels a clock). The CPU
+// only builds the 256-colour table. A band is as many 320-pixel rows as fit
+// in the 2 KB of texture memory a palette leaves free.
+enum {
+    BAND_ROWS = 2048 / N64_SCREEN_W,                     // 6
+    BANDS     = (N64_GAME_H + BAND_ROWS - 1) / BAND_ROWS, // 34
+};
+static Gfx s_glist[40 + BANDS * 12];
+static uint16_t s_lut[256] __attribute__((aligned(8)));
 
+static uint32_t s_crash[5];      // thread, pc, ra, badvaddr, cause of the last fault
+static uint32_t s_crashes;       // faults so far
 static bool s_can_draw;      // no graphics task pending: this frame may draw
+static bool s_drew;          // a new picture went out this refresh
 static void status_line(uint16_t *fb);
 
 void Platform_Present(const uint8_t *fb, const uint8_t *palette)
@@ -79,13 +100,48 @@ void Platform_Present(const uint8_t *fb, const uint8_t *palette)
         return;                             // the RCP is still busy: skip a frame
     }
     s_can_draw = false;
+    s_drew = true;
+    OSTime t0 = osGetTime();
     n64_make_lut(palette, s_lut);
-    n64_blit(fb, s_lut, nuGfxCfb_ptr);
+    Gfx *g = s_glist;
+    if (s_crashes > 0 || ((uintptr_t)fb & 7) != 0) {
+        // on the CPU: after a crash (the crash box goes over the game), or for
+        // a picture the RDP can't read (its address must be a multiple of 8)
+        n64_blit(fb, s_lut, nuGfxCfb_ptr);
+    } else {
+        osWritebackDCache((void *)fb, N64_SCREEN_W * N64_GAME_H);
+        osWritebackDCache(s_lut, sizeof(s_lut));
+        gDPPipeSync(g++);
+        gDPSetCycleType(g++, G_CYC_COPY);
+        gDPSetRenderMode(g++, G_RM_NOOP, G_RM_NOOP2);
+        gDPSetColorImage(g++, G_IM_FMT_RGBA, G_IM_SIZ_16b, N64_SCREEN_W, nuGfxCfb_ptr);
+        gDPSetScissor(g++, G_SC_NON_INTERLACE, 0, 0, N64_SCREEN_W, N64_SCREEN_H);
+        gDPSetTexturePersp(g++, G_TP_NONE);
+        gDPSetTextureFilter(g++, G_TF_POINT);
+        gDPSetTextureLOD(g++, G_TL_TILE);
+        gDPSetTextureDetail(g++, G_TD_CLAMP);
+        gDPSetTextureConvert(g++, G_TC_FILT);
+        gDPSetAlphaCompare(g++, G_AC_NONE);
+        gDPSetTextureLUT(g++, G_TT_RGBA16);
+        gDPLoadTLUT_pal256(g++, s_lut);
+        for (int y = 0; y < N64_GAME_H; y += BAND_ROWS) {
+            int rows = N64_GAME_H - y < BAND_ROWS ? N64_GAME_H - y : BAND_ROWS;
+            gDPLoadTextureTile(g++, fb, G_IM_FMT_CI, G_IM_SIZ_8b, N64_SCREEN_W, N64_GAME_H,
+                               0, y, N64_SCREEN_W - 1, y + rows - 1, 0,
+                               G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMIRROR | G_TX_CLAMP,
+                               G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
+            // copy mode: the corners are inclusive and s steps 4 texels a clock
+            gSPTextureRectangle(g++, 0 << 2, (N64_TOP + y) << 2,
+                                (N64_SCREEN_W - 1) << 2, (N64_TOP + y + rows - 1) << 2,
+                                G_TX_RENDERTILE, 0 << 5, y << 5, 4 << 10, 1 << 10);
+        }
+    }
     status_line(nuGfxCfb_ptr);
     osWritebackDCache(nuGfxCfb_ptr, N64_SCREEN_W * N64_SCREEN_H * 2);
+    s_pic_us = (uint32_t)OS_CYCLES_TO_USEC(osGetTime() - t0);
+    if (s_pic_us > s_meter[METER_PIC]) s_meter[METER_PIC] = s_pic_us;
 
-    // an empty task: NuSystem shows the buffer when it ends
-    Gfx *g = s_glist;
+    // NuSystem shows the buffer when the task ends
     gDPFullSync(g++);
     gSPEndDisplayList(g++);
     osWritebackDCache(s_glist, sizeof(s_glist));
@@ -121,6 +177,10 @@ static void read_controller(void)
     s_held = now;
     s_frame++;
     s_buttons = none ? 0 : n64_buttons(now, s_cont[0].stick_x, s_cont[0].stick_y);
+    // L + R + C-up: the speed meter on / off (n64_logic.h)
+    if ((now & N64_L) && (now & N64_R) && (s_pressed & N64_CUP)) {
+        s_meter_on = !s_meter_on;
+    }
 }
 
 uint32_t Platform_GetInput(void) { return s_buttons; }
@@ -436,16 +496,14 @@ uint32_t Platform_Seed(void) { return osGetCount(); }
 
 extern OSThread *__osGetCurrFaultedThread(void);
 
-static uint32_t s_crash[5];      // thread, pc, ra, badvaddr, cause of the last fault
-static uint32_t s_crashes;       // faults so far
 static OSThread s_fault_thread;
 static u64 s_fault_stack[0x800 / 8];
 static OSMesgQueue s_fault_queue;
 static OSMesg s_fault_msg;
 
 // a 3x5 font for the crash screen
-static const char k_crash_chars[] = "-0123456789:ABCDEFGHIKLMNOPRSTUVWXY";
-static const uint16_t k_crash_font[] = { 0x01C0, 0x7B6F, 0x2C97, 0x73E7, 0x73CF, 0x5BC9, 0x79CF, 0x79EF, 0x7252, 0x7BEF, 0x7BCF, 0x0410, 0x2BED, 0x6BAE, 0x3923, 0x6B6E, 0x79A7, 0x79A4, 0x396B, 0x5BED, 0x7497, 0x5D35, 0x4927, 0x5FED, 0x6B6D, 0x2B6A, 0x6BA4, 0x6BAD, 0x388E, 0x7492, 0x5B6F, 0x5B6A, 0x5BFD, 0x5AAD, 0x5A92 };
+static const char k_crash_chars[] = "-0123456789:ABCDEFGHIKLMNOPRSTUVWXY.";
+static const uint16_t k_crash_font[] = { 0x01C0, 0x7B6F, 0x2C97, 0x73E7, 0x73CF, 0x5BC9, 0x79CF, 0x79EF, 0x7252, 0x7BEF, 0x7BCF, 0x0410, 0x2BED, 0x6BAE, 0x3923, 0x6B6E, 0x79A7, 0x79A4, 0x396B, 0x5BED, 0x7497, 0x5D35, 0x4927, 0x5FED, 0x6B6D, 0x2B6A, 0x6BA4, 0x6BAD, 0x388E, 0x7492, 0x5B6F, 0x5B6A, 0x5BFD, 0x5AAD, 0x5A92, 0x0002 };
 
 static void crash_text(uint16_t *fb, int x, int y, const char *text)
 {
@@ -518,17 +576,30 @@ static void crash_screen_start(void)
 
 // ---- status line (for testing) ---------------------------------------------
 
-// In the black bar under the game: frame count, the controller's buttons and
-// error bits, and how long the game ticks (T) and the drawing (D) of the last
-// refresh took, in microseconds, in hex (a refresh is 16667 = 411B).
-// Remove once the N64 version works.
+// In the black bar under the game, when switched on with L + R + C-up: the
+// speed meter (see s_meter), times in milliseconds: a refresh is 16.7 (NTSC)
+// or 20.0 (PAL). And, over the game, the crash box if a thread crashed.
 static void status_line(uint16_t *fb)
 {
-    char a[24], b[24], c[24], d[24];
-    crash_hex(a, "F", s_frame);
-    crash_hex(b, "B", ((uint32_t)s_held << 8) | s_cont_errno);
-    crash_hex(c, "T", s_tick_us);
-    crash_hex(d, "D", s_draw_us);
+    char line[48] = "";
+    static const char *const names[METERS] = { "TICK ", "  GAME ", "  PIC ", "  MISS " };
+    for (int m = 0; m < METERS; m++) {
+        char num[12];
+        uint32_t v = s_meter_shown[m];
+        int n = 0;
+        if (m != METER_MISS) {          // microseconds as milliseconds, 1 decimal
+            uint32_t tenths = (v + 50) / 100;
+            num[n++] = (char)('0' + tenths % 10);
+            num[n++] = '.';
+            v = tenths / 10;
+        }
+        do { num[n++] = (char)('0' + v % 10); v /= 10; } while (v != 0 && n < 10);
+        size_t len = strlen(line);
+        strcpy(line + len, names[m]);
+        len = strlen(line);
+        while (n > 0) line[len++] = num[--n];
+        line[len] = '\0';
+    }
     if (s_crashes > 0) {        // a thread crashed: where, in a box over the game
         char e[24], f[24], g[24], h[24];
         for (int y = 96; y < 150; y++) {
@@ -546,30 +617,31 @@ static void status_line(uint16_t *fb)
         crash_text(fb, 24, 126, g);
         crash_text(fb, 160, 126, h);
     }
-    crash_text(fb, 0, 224, a);
-    crash_text(fb, 80, 224, b);
-    crash_text(fb, 160, 224, c);
-    crash_text(fb, 240, 224, d);
+    memset(fb + 222 * N64_SCREEN_W, 0, 14 * N64_SCREEN_W * 2);   // the bars aren't cleared each frame
+    if (s_meter_on) {
+        crash_text(fb, 8, 224, line);
+    }
 }
 
 // ---- start -----------------------------------------------------------------
 
 // Called by NuSystem's graphics thread on every screen refresh; pending: the
 // graphics tasks not finished yet.
-static OSTime s_last_time;      // CPU clock at the last callback
-static uint64_t s_time_accum;   // clock counts not yet turned into ticks
+static uint32_t s_last_retrace;   // NuSystem's refresh count at the last callback
+static uint32_t s_tick_accum;     // for n64_ticks_due
 
 static void frame_callback(int pending)
 {
-    // The game's 120.03 Hz from the CPU clock (OS_CPU_COUNTER counts a
-    // second), so the game keeps its speed even when a refresh is missed.
-    OSTime now = osGetTime();
-    s_time_accum += (now - s_last_time) * 120026u;
-    s_last_time = now;
-    const uint64_t per_tick = (uint64_t)OS_CPU_COUNTER * 1000u;
-    int ticks = (int)(s_time_accum / per_tick);
-    s_time_accum %= per_tick;
-    if (ticks > 8) ticks = 8;              // never try to catch up more than this
+    // Game ticks by refresh count (2 per refresh at 60 Hz, 2.4 at 50 Hz), so
+    // motion is even; refreshes this callback missed (the game took too long)
+    // are caught up so the game keeps its speed.
+    uint32_t retraces = nuScRetraceCounter - s_last_retrace;
+    s_last_retrace = nuScRetraceCounter;
+    if (retraces > 4) retraces = 4;        // never try to catch up more than this
+    int ticks = 0;
+    for (uint32_t r = 0; r < retraces; r++) {
+        ticks += n64_ticks_due(&s_tick_accum, s_refresh_millihz);
+    }
 
     read_controller();
     audio_frame();
@@ -580,11 +652,29 @@ static void frame_callback(int pending)
         sample_tick();
     }
     OSTime t1 = osGetTime();
+    // draw only when the picture can go out: drawing a frame that would be
+    // thrown away only makes the next one late
     s_can_draw = pending < 1;
-    pw_game_draw();
+    s_drew = false;
+    s_pic_us = 0;
+    if (s_can_draw) {
+        pw_game_draw();
+    }
     OSTime t2 = osGetTime();
-    s_tick_us = (uint32_t)OS_CYCLES_TO_USEC(t1 - t0);
-    s_draw_us = (uint32_t)OS_CYCLES_TO_USEC(t2 - t1);
+
+    uint32_t tick_us = (uint32_t)OS_CYCLES_TO_USEC(t1 - t0);
+    uint32_t game_us = (uint32_t)OS_CYCLES_TO_USEC(t2 - t1);
+    if (tick_us > s_meter[METER_TICK]) s_meter[METER_TICK] = tick_us;
+    game_us = game_us > s_pic_us ? game_us - s_pic_us : 0;   // PIC is counted on its own
+    if (game_us > s_meter[METER_GAME]) s_meter[METER_GAME] = game_us;
+    // refreshes that passed without a new picture
+    if (retraces > 0) s_meter[METER_MISS] += retraces - (s_drew ? 1 : 0);
+    s_meter_frames += retraces;
+    if (s_meter_frames >= s_refresh_millihz / 1000u) {
+        memcpy(s_meter_shown, s_meter, sizeof(s_meter));
+        memset(s_meter, 0, sizeof(s_meter));
+        s_meter_frames = 0;
+    }
 }
 
 void mainproc(void)
@@ -600,7 +690,11 @@ void mainproc(void)
     }
 
     s_refresh_millihz = osTvType == OS_TV_PAL ? 50000u : 60000u;
-    s_last_time = osGetTime();
+    for (u32 i = 0; i < nuGfxCfbNum; i++) {   // black bars, once (n64_blit leaves them)
+        n64_clear(nuGfxCfb[i]);
+        osWritebackDCache(nuGfxCfb[i], N64_SCREEN_W * N64_SCREEN_H * 2);
+    }
+    s_last_retrace = nuScRetraceCounter;
     nuGfxFuncSet((NUGfxFunc)frame_callback);
     nuGfxDisplayOn();
     for (;;) {}

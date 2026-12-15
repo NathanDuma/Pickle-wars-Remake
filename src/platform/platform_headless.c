@@ -279,6 +279,8 @@ static uint32_t decode(char ch)
     case '-': return PW_BTN_SLOWER;
     case '[': return PW_BTN_DEBUG_PREV;
     case ']': return PW_BTN_DEBUG_NEXT;
+    case 'c': return PW_BTN_CHEAT_ELM;
+    case 'C': return PW_BTN_CHEAT_ARC;
     default:  return 0;
     }
 }

@@ -97,6 +97,8 @@ int main(int argc, char **argv)
     static uint16_t out[320 * 240];
     for (int i = 0; i < 320 * 200; i++) fb[i] = (uint8_t)(i * 7);
     memset(out, 0x55, sizeof(out));
+    n64_clear(out);
+    memset(out + 20 * 320, 0x55, 200 * 320 * 2);   // the game area, dirty again
     n64_blit(fb, lut, out);
     int bars_black = 1, pixels_ok = 1;
     for (int y = 0; y < 240; y++) {
@@ -123,7 +125,7 @@ int main(int argc, char **argv)
     expect(n64_buttons(N64_DLEFT | N64_CUP, 0, 0) == (PW_BTN_LEFT | PW_BTN_LOOK_UP),
            "D-pad left + C-up");
 
-    // ---- timing: 120.03 ticks a second at 60 Hz and at 50 Hz
+    // ---- timing: 120 ticks a second at 60 Hz (always 2) and at 50 Hz
     for (int hz = 50; hz <= 60; hz += 10) {
         uint32_t acc = 0;
         int total = 0, most = 0;
@@ -132,8 +134,9 @@ int main(int argc, char **argv)
             total += n;
             if (n > most) most = n;
         }
-        expect(total >= 12002 && total <= 12003, "not 120 ticks a second");
+        expect(total == 12000, "not 120 ticks a second");
         expect(most <= 3, "uneven ticks");
+        if (hz == 60) expect(most == 2, "not exactly 2 ticks per refresh at 60 Hz");
     }
 
     // ---- speaker tones as MIDI notes
