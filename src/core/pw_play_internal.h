@@ -131,6 +131,8 @@ typedef struct {
     bool enter_flag;  // Enter, with typematic repeat
     int popup_draw;  // the popup timer for this frame's drawing (0: hidden)
     uint32_t debug_prev;  // the debug buttons held last tick
+    int menu_ids[PW_MENU_MAX];  // a menu with rows hidden: the full menu's row of each shown row
+    bool menu_mapped;  // menu_ids is in use
 } pw_game;
 
 extern pw_game game;

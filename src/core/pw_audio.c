@@ -32,11 +32,14 @@ static int      s_sample_start[PW_AUDIO_MAX_SFX];
 static int      s_sample_len[PW_AUDIO_MAX_SFX];   // 0: no sample for this sound
 static uint8_t  s_priority[PW_AUDIO_MAX_SFX];
 static bool     s_on = true;
+static bool     s_external;                      // the platform plays the samples (pw_audio_sample_step)
 
 // The digitized sound playing now.
 static int      s_sample_id;                      // 0 = none
 static uint32_t s_sample_pos;                     // position in samples, 16.16 fixed point
 static int      s_playing_priority;
+static int      s_sample_bank;                    // 0: episode 1's samples, 1: episodes 2 and 3
+static int      s_sample_event;                   // for pw_audio_sample_step: id to start, -1 stop, 0 none
 
 // The speaker sound playing now.
 static int      s_tone_offset;                    // next tone in the bank; 0 = none
@@ -94,7 +97,11 @@ static void load_samples(const char *prefix)
             continue;
         }
         s_sample_start[id] = used;
-        s_sample_len[id] = (int)Platform_LoadAsset(idx, s_samples + used, len);
+        if (s_external) {            // only its length: the platform has the data
+            s_sample_len[id] = len;
+        } else {
+            s_sample_len[id] = (int)Platform_LoadAsset(idx, s_samples + used, len);
+        }
         used += s_sample_len[id];
     }
 }
@@ -104,6 +111,8 @@ void pw_audio_load(int episode)
     const char *prefix = episode == 1 ? "PW1.MIS/PW1." : "PW.MIS/PW.";
 
     s_sample_id = 0;
+    s_sample_event = s_external ? -1 : 0;
+    s_sample_bank = episode == 1 ? 0 : 1;
     s_tone_offset = 0;
     s_bank_len = 0;
     s_bank_count = 0;
@@ -111,13 +120,63 @@ void pw_audio_load(int episode)
 
     load_bank(prefix);
     s_priority[1] = 5;
+    memset(s_sample_len, 0, sizeof(s_sample_len));
     load_samples(prefix);
+}
+
+void pw_audio_external_samples(bool on)
+{
+    s_external = on;
+}
+
+// One game tick of a digitized sound: 8000 / (1193182 / 9941) samples, 16.16.
+#define SAMPLES_PER_TICK ((uint32_t)((uint64_t)SAMPLE_RATE * TICK_DIVISOR * 65536u / PC_TIMER_HZ))
+
+int pw_audio_sample_step(int *bank)
+{
+    int event = s_sample_event;
+
+    s_sample_event = 0;
+    if (bank != NULL) {
+        *bank = s_sample_bank;
+    }
+    if (s_sample_id != 0) {          // the sound ends on its own: free its priority
+        s_sample_pos += SAMPLES_PER_TICK;
+        if ((s_sample_pos >> 16) >= (uint32_t)s_sample_len[s_sample_id]) {
+            s_sample_id = 0;
+        }
+    }
+    return event;
+}
+
+int pw_audio_speaker_step(void)
+{
+    if (s_tone_offset == 0) {
+        return 0;
+    }
+    if (s_tone_offset + 1 >= s_bank_len) {
+        s_tone_offset = 0;
+        return 0;
+    }
+    uint16_t tone = pw_read_u16_le(s_bank + s_tone_offset);
+    if (tone == TONE_END) {
+        s_tone_offset = 0;
+        return 0;
+    }
+    if (tone != TONE_HOLD) {
+        s_divisor = tone;
+    }
+    s_tone_offset += 2;
+    return s_divisor;
 }
 
 void pw_audio_enable(bool on)
 {
     s_on = on;
     if (!on) {
+        if (s_sample_id != 0) {
+            s_sample_event = -1;
+        }
         s_sample_id = 0;
         s_tone_offset = 0;
     }
@@ -134,6 +193,9 @@ void pw_audio_play(int id)
         return;
     }
     if (id == -1) {
+        if (s_sample_id != 0 || s_sample_event > 0) {
+            s_sample_event = -1;
+        }
         s_sample_id = 0;
         s_playing_priority = 0;
         return;
@@ -148,6 +210,7 @@ void pw_audio_play(int id)
         s_sample_id = id;
         s_sample_pos = 0;
         s_playing_priority = s_priority[id];
+        s_sample_event = id;
         return;
     }
     if (id - 1 < s_bank_count) {     // no sample: the speaker version
@@ -197,7 +260,7 @@ static int speaker_sample(int rate)
 // Next output sample of the digitized sound, resampled from 8000 Hz.
 static int digital_sample(int rate)
 {
-    if (s_sample_id == 0) {
+    if (s_sample_id == 0 || s_external) {
         return 0;
     }
     uint32_t i = s_sample_pos >> 16;
@@ -206,7 +269,7 @@ static int digital_sample(int rate)
         return 0;
     }
     int v = ((int)s_samples[s_sample_start[s_sample_id] + i] - 128) * SAMPLE_VOLUME;
-    s_sample_pos += (uint32_t)(SAMPLE_RATE * 65536.0 / rate);
+    s_sample_pos += (uint32_t)((uint64_t)SAMPLE_RATE * 65536u / (uint32_t)rate);
     return v;
 }
 

@@ -49,6 +49,12 @@ void Platform_AudioLock(bool lock);
  * Called from the game thread at the 120 Hz tick rate. */
 void Platform_MidiOut(uint32_t msg);
 
+/* For a platform that plays whole songs itself instead of following the MIDI
+ * messages (the N64): the song to play now, as its asset name ("PW1.MIS/M30")
+ * and song number in that file, or NULL for silence. Called when it changes;
+ * the song repeats until the next call. Others do nothing here. */
+void Platform_MusicSong(const char *name, int seq);
+
 /* ---- Files the game writes (saves, high scores, config) ------------------ */
 /* `name` is the original DOS name, e.g. "SAVE3.PW1", "HIGH.PW1".
  * Read returns bytes read (0 = missing). */
@@ -68,6 +74,12 @@ bool Platform_KeyHeld(int scan);
 
 /* Next key pressed as a scan code, or 0 when none is waiting. */
 int Platform_GetScan(void);
+
+/* ---- Keyboard -------------------------------------------------------------
+ * False on a machine with only a game controller (the N64): the game then
+ * hides what needs a keyboard ("Keyboard redefine", "Joystick", the sound
+ * card choice, "Quit"). */
+bool Platform_HasKeyboard(void);
 
 /* ---- Date ---------------------------------------------------------------- */
 /* Month of the local date, 1..12, or 0 when there is no clock. The

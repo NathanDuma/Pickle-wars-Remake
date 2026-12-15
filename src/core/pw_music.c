@@ -125,9 +125,20 @@ static bool find_song(const uint8_t *p, uint32_t len, int *seq)
     return false;
 }
 
+// The song playing, for a platform that plays songs itself (Platform_MusicSong).
+static char s_song_name[32];
+static int  s_song_seq;
+
+// Tells the platform which song should be heard now (none: music off or stopped).
+static void tell_platform(void)
+{
+    Platform_MusicSong(s_playing && s_on ? s_song_name : NULL, s_song_seq);
+}
+
 bool pw_music_play(const char *mis, int num, int seq)
 {
     char name[32] = "";
+    int first_seq = seq;
 
     pw_music_stop();
     pw_str_append(name, mis, sizeof(name));
@@ -146,6 +157,10 @@ bool pw_music_play(const char *mis, int num, int seq)
     s_wait = 0;
     s_num_loops = 0;
     s_playing = true;
+    s_song_name[0] = '\0';
+    pw_str_append(s_song_name, name, sizeof(s_song_name));
+    s_song_seq = first_seq;
+    tell_platform();
     return true;
 }
 
@@ -153,8 +168,9 @@ void pw_music_stop(void)
 {
     if (s_playing) {
         silence_all();
+        s_playing = false;
+        tell_platform();
     }
-    s_playing = false;
 }
 
 bool pw_music_playing(void)
@@ -167,7 +183,11 @@ void pw_music_enable(bool on)
     if (!on && s_on) {
         silence_all();
     }
+    bool changed = on != s_on;
     s_on = on;
+    if (changed) {
+        tell_platform();
+    }
 }
 
 // ---- playing ---------------------------------------------------------------

@@ -27,7 +27,7 @@ apt-get update || fail "apt-get update (is the internet reachable from WSL?)"
 
 step "required packages"
 export DEBIAN_FRONTEND=noninteractive
-apt-get install -y make python3 binutils-mips-n64 gcc-mips-n64 newlib-mips-n64 \
+apt-get install -y make cpp python3 binutils-mips-n64 gcc-mips-n64 newlib-mips-n64 \
     n64sdk libnusys libnustd makemask root-compatibility-environment nusys-demos \
     || fail "installing the required packages"
 
@@ -69,16 +69,18 @@ for d in nu0 nu1 nu2 $(ls /tmp/pw_nusys_demos); do
     dir="/tmp/pw_nusys_demos/$d"
     [ -f "$dir/Makefile" ] || [ -f "$dir/makefile" ] || continue
     echo "-- trying $d"
-    if (cd "$dir" && make 2>&1 | tail -n 30); then
-        rom=$(ls "$dir"/*.z64 "$dir"/*.n64 2>/dev/null | head -n 1)
-        if [ -n "$rom" ]; then
-            built="$d"
-            echo "built $rom ($(stat -c %s "$rom") bytes)"
-            cp "$dir"/[Mm]akefile "$LOG_DIR/reference/" 2>/dev/null
-            cp "$dir"/*.ld "$dir"/spec "$LOG_DIR/reference/" 2>/dev/null
-            cp "$rom" "$LOG_DIR/reference/demo_$d.z64"
-            break
-        fi
+    (cd "$dir" && make 2>&1 | tail -n 30)
+    rom=$(ls "$dir"/*.z64 "$dir"/build/*.z64 2>/dev/null | head -n 1)
+    if [ -n "$rom" ]; then
+        built="$d"
+        echo "built $rom ($(stat -c %s "$rom") bytes)"
+        # the whole demo (sources, makefile, linker script, start-up code) as the
+        # model for n64/, without its build output
+        rm -rf "$LOG_DIR/reference/$d"
+        mkdir -p "$LOG_DIR/reference/$d"
+        (cd "$dir" && tar --exclude=./build -cf - .) | (cd "$LOG_DIR/reference/$d" && tar -xf -)
+        cp "$rom" "$LOG_DIR/reference/demo_$d.z64"
+        break
     fi
 done
 [ -n "$built" ] || fail "no NuSystem demo built (see above)"

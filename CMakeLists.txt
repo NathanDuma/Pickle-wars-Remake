@@ -54,6 +54,11 @@ target_link_libraries(pickle_headless PRIVATE pwcore)
 add_executable(test_save_image tests/test_save_image.c src/platform/save_image.c)
 target_include_directories(test_save_image PRIVATE src/platform)
 
+# Checks of the N64 platform's portable parts (run by tools/check.py)
+add_executable(test_n64_logic tests/test_n64_logic.c src/platform/pak_rom.c src/platform/n64/n64_logic.c ${PW_PAK_SRC})
+target_include_directories(test_n64_logic PRIVATE src/platform src/core)
+target_link_libraries(test_n64_logic PRIVATE pwcore)
+
 # ---------------------------------------------------------------------------
 # SDL2 game (Windows / macOS / Linux)
 # ---------------------------------------------------------------------------

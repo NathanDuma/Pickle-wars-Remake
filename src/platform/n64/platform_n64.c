@@ -1,0 +1,607 @@
+// platform_n64.c - the Nintendo 64 platform layer (libultra + NuSystem).
+//
+// The game runs in NuSystem's graphics thread, in the callback NuSystem calls
+// on each screen refresh (60 Hz NTSC, 50 Hz PAL): it reads the controller,
+// runs the 120 Hz game ticks that are due, and draws. (Graphics tasks must be
+// started from that thread: starting them from the main thread raced with
+// NuSystem and crashed after a few seconds.) If the game crashes anyway, a
+// crash screen shows where (fault_thread). Drawing converts the game's 8-bit 320x200 picture into the
+// next 16-bit 320x240 frame buffer on the CPU (black bars above and below)
+// and hands it to NuSystem to show.
+//
+// The game data (pw.pak) is in the cartridge ROM after the code and is read
+// one asset at a time (pak_rom.c). Saves go to the 16 Kbit EEPROM as one
+// image (save_image.c). No Expansion Pak is used.
+//
+// Music and sound effects: see "sound" below.
+//
+// Names are typed with a letter picker (D-pad up / down / left / right).
+//
+// Not yet: cheats (they need a keyboard), the Christmas date (Christmas mode is a menu switch).
+#include <nusys.h>
+#include <nualsgi.h>
+#include <string.h>
+#include "../platform.h"
+#include "../../core/pw_game.h"
+#include "../../core/pw_audio.h"
+#include "../pak_rom.h"
+#include "../save_image.h"
+#include "n64_logic.h"
+
+_Static_assert(N64_A == A_BUTTON && N64_B == B_BUTTON && N64_Z == Z_TRIG &&
+               N64_START == START_BUTTON && N64_DUP == U_JPAD && N64_DDOWN == D_JPAD &&
+               N64_DLEFT == L_JPAD && N64_DRIGHT == R_JPAD && N64_L == L_TRIG &&
+               N64_R == R_TRIG && N64_CUP == U_CBUTTONS && N64_CDOWN == D_CBUTTONS &&
+               N64_CLEFT == L_CBUTTONS && N64_CRIGHT == R_CBUTTONS,
+               "the controller buttons in n64_logic.h must match libultra's");
+
+// ---- the pak in ROM (n64/asm/pak.s, its own ROM segment) -------------------
+
+extern u8 _pakSegmentRomStart[];
+extern u8 pw_pak_start[], pw_pak_end[];
+
+static bool rom_read(uint32_t offset, void *dst, uint32_t len)
+{
+    nuPiReadRom((u32)_pakSegmentRomStart + offset, dst, len);
+    return true;
+}
+
+int Platform_AssetCount(void)                 { return pak_rom_count(); }
+const char *Platform_AssetName(int i)         { return pak_rom_name(i); }
+int Platform_AssetFind(const char *name)      { return pak_rom_find(name); }
+uint32_t Platform_AssetSize(int i)            { return pak_rom_size(i); }
+uint32_t Platform_LoadAsset(int i, void *dst, uint32_t max) { return pak_rom_load(i, dst, max); }
+
+// ---- timing ----------------------------------------------------------------
+
+static uint32_t s_refresh_millihz;   // 60000 or 50000
+static int s_ticks_due;
+static uint32_t s_tick_us, s_draw_us;   // how long the last ticks / drawing took
+
+int Platform_TicksDue(void)
+{
+    int n = s_ticks_due;
+    s_ticks_due = 0;
+    return n;
+}
+
+// ---- video -----------------------------------------------------------------
+
+static Gfx s_glist[16];
+static uint16_t s_lut[256];
+
+static bool s_can_draw;      // no graphics task pending: this frame may draw
+static void status_line(uint16_t *fb);
+
+void Platform_Present(const uint8_t *fb, const uint8_t *palette)
+{
+    if (!s_can_draw) {
+        return;                             // the RCP is still busy: skip a frame
+    }
+    s_can_draw = false;
+    n64_make_lut(palette, s_lut);
+    n64_blit(fb, s_lut, nuGfxCfb_ptr);
+    status_line(nuGfxCfb_ptr);
+    osWritebackDCache(nuGfxCfb_ptr, N64_SCREEN_W * N64_SCREEN_H * 2);
+
+    // an empty task: NuSystem shows the buffer when it ends
+    Gfx *g = s_glist;
+    gDPFullSync(g++);
+    gSPEndDisplayList(g++);
+    osWritebackDCache(s_glist, sizeof(s_glist));
+    nuGfxTaskStart(s_glist, (s32)((g - s_glist) * sizeof(Gfx)), NU_GFX_UCODE_F3DEX,
+                   NU_SC_SWAPBUFFER);
+}
+
+void Platform_SetCaption(const char *text)
+{
+    (void)text;
+}
+
+// ---- input -----------------------------------------------------------------
+
+static NUContData s_cont[NU_CONT_MAXCONTROLLERS];
+static uint16_t s_held;       // N64 buttons held now
+static uint16_t s_pressed;    // pressed this frame
+static uint32_t s_buttons;
+static uint32_t s_frame;      // frames read so far
+static uint8_t s_cont_errno;
+static n64_picker s_picker;
+static uint32_t s_picker_frame;   // the frame the picker last took presses from
+
+static void read_controller(void)
+{
+    nuContDataGetEx(s_cont, 0);
+    s_cont_errno = s_cont[0].errno;
+    // only "no controller" (CONT_NO_RESPONSE_ERROR) counts; some emulators
+    // report other bits with good data
+    bool none = (s_cont_errno & CONT_NO_RESPONSE_ERROR) != 0;
+    uint16_t now = none ? 0 : s_cont[0].button;
+    s_pressed = (uint16_t)(now & ~s_held);
+    s_held = now;
+    s_frame++;
+    s_buttons = none ? 0 : n64_buttons(now, s_cont[0].stick_x, s_cont[0].stick_y);
+}
+
+uint32_t Platform_GetInput(void) { return s_buttons; }
+uint32_t Platform_Joystick(void) { return 0; }
+bool Platform_ShouldQuit(void)   { return false; }
+
+// Typing (names) with the letter picker (n64_logic.h). The game asks for
+// keys only while a name is being typed, so a gap means a new name.
+int Platform_GetChar(void)
+{
+    if (s_picker_frame != s_frame) {
+        bool fresh = s_frame - s_picker_frame > 2;
+        s_picker_frame = s_frame;
+        if (fresh) {
+            // a new name: the button that opened it (Start) doesn't count
+            n64_picker_reset(&s_picker);
+            return 0;
+        }
+        n64_picker_press(&s_picker, s_pressed);
+    }
+    return n64_picker_next(&s_picker);
+}
+
+// No keyboard: no raw keys (cheats and key redefining need one).
+bool Platform_KeyHeld(int scan) { (void)scan; return false; }
+int Platform_GetScan(void)      { return 0; }
+
+// ---- sound -----------------------------------------------------------------
+//
+// Music: the game's songs, converted at build time into one N64 sequence bank
+// (tools/n64_music.sh), play on sequence player 0 with the SDK's General MIDI
+// instruments; the game tells us which song (Platform_MusicSong). The game's
+// own MIDI messages (Platform_MidiOut) are not used here. (Sending them live
+// to a player with no song playing froze the N64.)
+//
+// Sound effects, as on a PC with a sound card: the recorded ones (X1..X18,
+// "OOPS" and the like) from a 16-bit copy in the ROM (tools/n64_samples.py)
+// on NuSystem's sound player; the core still picks which one plays
+// (pw_audio_sample_step). The others are PC speaker tones, played as notes of a
+// square-wave instrument sent to sequence player 1 while it plays a silent
+// song (only then is sending notes safe).
+
+#include "songs.h"
+#include "samples.h"
+
+extern u8 pw_midi_bank_start[], pw_midi_bank_end[], pw_midi_table_start[];
+extern u8 pw_songs_start[];
+extern u8 pw_samples_start[];
+
+enum {
+    SONG_BUFFER    = 0x10000,   // the biggest song (tools/n64_music.sh checks)
+    SILENCE_BUFFER = 0x400,
+    EFFECT_CHANNEL = 0,         // MIDI channel 1 of player 1 (the silent song
+                                // keeps channel 16 at volume 0, so not that one)
+};
+
+static bool s_audio;            // the audio library is running
+static int s_song = -1;         // the song the game wants (index in songs.h), -1 none
+static bool s_song_pending;     // waiting for player 0 to stop before loading it
+static uint32_t s_song_frame;   // the frame it was started (to tell its end)
+static uint32_t s_silence_frame;
+static uint32_t s_midi_count;   // the game's MIDI messages (not used; for the status line)
+
+// The recorded sounds: two sound player handles per sample, used in turn, so
+// a sound can start again while its last start is still stopping (the sound
+// player ignores "play" on a sound that hasn't stopped yet).
+enum {
+    SAMPLE_COPIES   = 2,
+    SAMPLE_VOLUME   = 0x6000,   // of 0x7FFF
+    SAMPLE_PRIORITY = 100,      // above the music's notes (they use 0..127; default 5)
+};
+static ALEnvelope  s_sample_env[PW_SAMPLE_BANKS][PW_SAMPLE_IDS];
+static ALKeyMap    s_sample_keymap = { 0, 127, 0, 127, 60, 0 };
+static ALWaveTable s_sample_wave[PW_SAMPLE_BANKS][PW_SAMPLE_IDS];
+static ALSound     s_sample_sound[PW_SAMPLE_BANKS][PW_SAMPLE_IDS];
+static ALSndId     s_sample_handle[PW_SAMPLE_BANKS][PW_SAMPLE_IDS][SAMPLE_COPIES];
+static int         s_sample_copy[PW_SAMPLE_BANKS][PW_SAMPLE_IDS];
+static ALSndId     s_sample_playing = -1;   // the handle playing now, -1 none
+
+// Makes the sound player's description of every sample (pointing into the
+// ROM: the audio library reads samples through its ROM DMA) and its handles.
+static void samples_open(void)
+{
+    for (int b = 0; b < PW_SAMPLE_BANKS; b++) {
+        for (int n = 0; n < PW_SAMPLE_IDS; n++) {
+            s_sample_handle[b][n][0] = s_sample_handle[b][n][1] = -1;
+            int size = pw_sample_size[b][n];
+            if (size == 0) {
+                continue;
+            }
+            ALEnvelope *env = &s_sample_env[b][n];
+            env->attackTime = 1000;                        // microseconds
+            // a sound player sound lasts its attack plus decay: the sample's length
+            env->decayTime = (ALMicroTime)((size / 2) * 1000000LL / PW_SAMPLE_RATE);
+            env->releaseTime = 10000;
+            env->attackVolume = 127;
+            env->decayVolume = 127;
+            ALWaveTable *wave = &s_sample_wave[b][n];
+            wave->base = pw_samples_start + pw_sample_offset[b][n];
+            wave->len = size;
+            wave->type = AL_RAW16_WAVE;
+            wave->flags = 1;                               // addresses, not offsets
+            wave->waveInfo.rawWave.loop = NULL;
+            ALSound *sound = &s_sample_sound[b][n];
+            sound->envelope = env;
+            sound->keyMap = &s_sample_keymap;
+            sound->wavetable = wave;
+            sound->samplePan = AL_PAN_CENTER;
+            sound->sampleVolume = 127;
+            sound->flags = 1;
+            for (int c = 0; c < SAMPLE_COPIES; c++) {
+                ALSndId id = alSndpAllocate(&nuAuSndPlayer, sound);
+                s_sample_handle[b][n][c] = id;
+                if (id < 0) {
+                    continue;                              // out of sounds: stays silent
+                }
+                alSndpSetSound(&nuAuSndPlayer, id);
+                alSndpSetPitch(&nuAuSndPlayer, (f32)PW_SAMPLE_RATE / NU_AU_OUTPUT_RATE);
+                alSndpSetVol(&nuAuSndPlayer, SAMPLE_VOLUME);
+                alSndpSetPriority(&nuAuSndPlayer, id, SAMPLE_PRIORITY);
+            }
+        }
+    }
+}
+
+static void audio_open(void)
+{
+    // nuAuInit(), but with a song buffer big enough for our longest song, and
+    // more synthesizer updates: with the default 64, music plus the effect
+    // notes ran out and the synthesizer crashed (alSynAllocVoice writing
+    // through the NULL it got for "no free update")
+    nuAuSynConfig.maxUpdates = 256;
+    nuAuMgrInit((void *)NU_AU_HEAP_ADDR, NU_AU_HEAP_SIZE, &nuAuSynConfig);
+    nuAuSeqPlayerInit(&nuAuSeqpConfig, SONG_BUFFER, NU_AU_SEQ_PLAYER0);
+    nuAuSeqPlayerInit(&nuAuSeqpConfig, SILENCE_BUFFER, NU_AU_SEQ_PLAYER1);
+    nuAuSndpConfig.maxSounds = PW_SAMPLE_COUNT * SAMPLE_COPIES;
+    nuAuSndpConfig.maxEvents = nuAuSndpConfig.maxSounds * 4;
+    nuAuSndPlayerInit(&nuAuSndpConfig);
+    nuAuMgrFuncSet(nuAuSeqPlayerControl);
+    nuAuPreNMIFuncSet(nuAuPreNMIProc);
+
+    nuAuSeqPlayerBankSet(pw_midi_bank_start, (u32)(pw_midi_bank_end - pw_midi_bank_start),
+                         pw_midi_table_start);
+    nuAuSeqPlayerSeqSet(pw_songs_start);
+    nuAuSeqPlayerSetNo(1, PW_SONG_SILENCE);
+    samples_open();
+    s_audio = true;
+}
+
+static int song_index(const char *name, int seq)
+{
+    for (int i = 0; i < PW_SONG_COUNT; i++) {
+        if (k_songs[i].seq == seq && strcmp(k_songs[i].name, name) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+void Platform_MusicSong(const char *name, int seq)
+{
+    int song = name != NULL ? song_index(name, seq) : -1;
+    if (!s_audio || song == s_song) {
+        return;
+    }
+    s_song = song;
+    nuAuSeqPlayerStop(0);
+    s_song_pending = song >= 0;
+}
+
+static void effects_start(void)
+{
+    ALCSPlayer *p = &nuAuSeqPlayer[1].player;
+    nuAuSeqPlayerPlay(1);
+    // General MIDI 81, "Lead 1 (square)", for the PC speaker tones
+    alCSPSendMidi(p, 0, 0xC0 | EFFECT_CHANNEL, 80, 0);
+    alCSPSendMidi(p, 0, 0xB0 | EFFECT_CHANNEL, 7, 100);
+    s_silence_frame = s_frame;
+}
+
+// Once a refresh: start the wanted song when the player has stopped, play
+// it again when it ends, and keep the silent song going.
+static void audio_frame(void)
+{
+    if (!s_audio) {
+        return;
+    }
+    if (nuAuSeqPlayerGetState(0) == AL_STOPPED && s_frame - s_song_frame > 30) {
+        if (s_song_pending) {
+            nuAuSeqPlayerSetNo(0, (u32)s_song);
+            s_song_pending = false;
+        }
+        if (s_song >= 0) {
+            nuAuSeqPlayerPlay(0);
+            s_song_frame = s_frame;
+        }
+    }
+    if (nuAuSeqPlayerGetState(1) == AL_STOPPED && s_frame - s_silence_frame > 30) {
+        effects_start();
+    }
+}
+
+void Platform_AudioLock(bool lock) { (void)lock; }
+
+void Platform_MidiOut(uint32_t msg)
+{
+    (void)msg;
+    s_midi_count++;
+}
+
+// The recorded sound to start or stop this tick (pw_audio_sample_step).
+static void sample_tick(void)
+{
+    int bank;
+    int event = pw_audio_sample_step(&bank);
+    if (!s_audio || event == 0) {
+        return;
+    }
+    if (s_sample_playing >= 0) {
+        alSndpSetSound(&nuAuSndPlayer, s_sample_playing);
+        alSndpStop(&nuAuSndPlayer);
+        s_sample_playing = -1;
+    }
+    if (event < 0 || event >= PW_SAMPLE_IDS || bank < 0 || bank >= PW_SAMPLE_BANKS) {
+        return;
+    }
+    int c = s_sample_copy[bank][event];
+    s_sample_copy[bank][event] = (c + 1) % SAMPLE_COPIES;
+    ALSndId id = s_sample_handle[bank][event][c];
+    if (id < 0) {
+        return;
+    }
+    alSndpSetSound(&nuAuSndPlayer, id);
+    alSndpPlay(&nuAuSndPlayer);
+    s_sample_playing = id;
+}
+
+// The speaker sound for this tick (pw_audio_speaker_step) as MIDI.
+static int s_speaker_note = -1;
+static int s_speaker_bend = 8192;
+
+static void speaker_tick(void)
+{
+    int note, bend;
+    ALCSPlayer *p = &nuAuSeqPlayer[1].player;
+    bool on = n64_tone_to_midi(pw_audio_speaker_step(), &note, &bend);
+    bend = 8192;            // nearest note only: bends cost the synthesizer updates
+    if (!s_audio || nuAuSeqPlayerGetState(1) != AL_PLAYING ||
+        (on && note == s_speaker_note && bend == s_speaker_bend)) {
+        return;
+    }
+    if (s_speaker_note >= 0 && (!on || note != s_speaker_note)) {
+        alCSPSendMidi(p, 0, 0x80 | EFFECT_CHANNEL, (u8)s_speaker_note, 0);
+        s_speaker_note = -1;
+    }
+    if (on) {
+        if (bend != s_speaker_bend) {
+            alCSPSendMidi(p, 0, 0xE0 | EFFECT_CHANNEL, (u8)(bend & 0x7F), (u8)(bend >> 7));
+            s_speaker_bend = bend;
+        }
+        if (s_speaker_note < 0) {
+            alCSPSendMidi(p, 0, 0x90 | EFFECT_CHANNEL, (u8)note, 110);
+            s_speaker_note = note;
+        }
+    }
+}
+
+// ---- saves: the 16 Kbit EEPROM ---------------------------------------------
+
+static uint8_t s_image[SAVE_IMAGE_BYTES] __attribute__((aligned(8)));
+static bool s_eeprom;         // a 16 Kbit EEPROM is there
+
+static void eeprom_open(void)
+{
+    nuEepromMgrInit();
+    s_eeprom = nuEepromCheck() == EEPROM_TYPE_16K;
+    if (!s_eeprom) {
+        save_image_blank(s_image);          // saves only last until switched off
+        return;
+    }
+    nuEepromRead(0, s_image, SAVE_IMAGE_BYTES);
+    if (!save_image_check(s_image)) {
+        nuEepromWrite(0, s_image, SAVE_IMAGE_BYTES);     // a new or damaged EEPROM
+    }
+}
+
+bool Platform_FileWrite(const char *name, const void *buf, uint32_t len)
+{
+    int first, count;
+    if (!save_image_write(s_image, name, buf, len, &first, &count)) {
+        return false;
+    }
+    if (s_eeprom) {
+        nuEepromWrite((u8)first, s_image + first * SAVE_IMAGE_BLOCK,
+                      (u16)(count * SAVE_IMAGE_BLOCK));
+        nuEepromWrite(0, s_image, 16);      // the header (checksum) last
+    }
+    return true;
+}
+
+uint32_t Platform_FileRead(const char *name, void *buf, uint32_t max_len)
+{
+    return save_image_read(s_image, name, buf, max_len);
+}
+
+// ---- date and randomness ---------------------------------------------------
+
+bool Platform_HasKeyboard(void) { return false; }
+int Platform_GetMonth(void) { return 0; }
+uint32_t Platform_Seed(void) { return osGetCount(); }
+
+// ---- crash screen ----------------------------------------------------------
+
+extern OSThread *__osGetCurrFaultedThread(void);
+
+static uint32_t s_crash[5];      // thread, pc, ra, badvaddr, cause of the last fault
+static uint32_t s_crashes;       // faults so far
+static OSThread s_fault_thread;
+static u64 s_fault_stack[0x800 / 8];
+static OSMesgQueue s_fault_queue;
+static OSMesg s_fault_msg;
+
+// a 3x5 font for the crash screen
+static const char k_crash_chars[] = "-0123456789:ABCDEFGHIKLMNOPRSTUVWXY";
+static const uint16_t k_crash_font[] = { 0x01C0, 0x7B6F, 0x2C97, 0x73E7, 0x73CF, 0x5BC9, 0x79CF, 0x79EF, 0x7252, 0x7BEF, 0x7BCF, 0x0410, 0x2BED, 0x6BAE, 0x3923, 0x6B6E, 0x79A7, 0x79A4, 0x396B, 0x5BED, 0x7497, 0x5D35, 0x4927, 0x5FED, 0x6B6D, 0x2B6A, 0x6BA4, 0x6BAD, 0x388E, 0x7492, 0x5B6F, 0x5B6A, 0x5BFD, 0x5AAD, 0x5A92 };
+
+static void crash_text(uint16_t *fb, int x, int y, const char *text)
+{
+    for (; *text; text++, x += 8) {
+        const char *c = strchr(k_crash_chars, *text);
+        if (*text == ' ' || c == NULL) continue;
+        uint16_t bits = k_crash_font[c - k_crash_chars];
+        for (int row = 0; row < 5; row++) {
+            for (int col = 0; col < 3; col++) {
+                if (bits & (1u << (14 - row * 3 - col))) {
+                    for (int dy = 0; dy < 2; dy++) {               // 2x size
+                        fb[(y + row * 2 + dy) * N64_SCREEN_W + x + col * 2] = 0xFFFF;
+                        fb[(y + row * 2 + dy) * N64_SCREEN_W + x + col * 2 + 1] = 0xFFFF;
+                    }
+                }
+            }
+        }
+    }
+}
+
+static void crash_hex(char *out, const char *label, uint32_t v)
+{
+    static const char hex[] = "0123456789ABCDEF";
+    int n = 0;
+    while (*label) out[n++] = *label++;
+    out[n++] = ' ';
+    for (int i = 7; i >= 0; i--) out[n++] = hex[(v >> (i * 4)) & 15];
+    out[n] = '\0';
+}
+
+static void fault_main(void *arg)
+{
+    (void)arg;
+    osCreateMesgQueue(&s_fault_queue, &s_fault_msg, 1);
+    osSetEventMesg(OS_EVENT_FAULT, &s_fault_queue, (OSMesg)1);
+    for (;;) {
+        osRecvMesg(&s_fault_queue, NULL, OS_MESG_BLOCK);
+        OSThread *t = __osGetCurrFaultedThread();
+        if (t == NULL) continue;
+        // kept for the top bar: the game may go on drawing over this screen
+        s_crash[0] = (uint32_t)osGetThreadId(t);
+        s_crash[1] = t->context.pc;
+        s_crash[2] = (uint32_t)t->context.ra;
+        s_crash[3] = t->context.badvaddr;
+        s_crash[4] = t->context.cause;
+        s_crashes++;
+        char line[40];
+        for (int b = 0; b < NU_GFX_FRAMEBUFFER_NUM; b++) {          // every frame buffer
+            uint16_t *fb = (uint16_t *)(NU_GFX_FRAMEBUFFER_ADDR) + b * N64_SCREEN_W * N64_SCREEN_H;
+            for (int i = 0; i < N64_SCREEN_W * N64_SCREEN_H; i++) fb[i] = 0x0001 | (8 << 1);   // dark blue
+            crash_text(fb, 24, 24, "PICKLE WARS CRASHED");
+            crash_hex(line, "THREAD", (uint32_t)osGetThreadId(t)); crash_text(fb, 24, 48, line);
+            crash_hex(line, "PC", t->context.pc);                  crash_text(fb, 24, 64, line);
+            crash_hex(line, "RA", (uint32_t)t->context.ra);        crash_text(fb, 24, 80, line);
+            crash_hex(line, "SP", (uint32_t)t->context.sp);        crash_text(fb, 24, 96, line);
+            crash_hex(line, "BADV", t->context.badvaddr);          crash_text(fb, 24, 112, line);
+            crash_hex(line, "CAUSE", t->context.cause);            crash_text(fb, 24, 128, line);
+            crash_hex(line, "FRAME", s_frame);                      crash_text(fb, 24, 144, line);
+        }
+        osWritebackDCacheAll();
+    }
+}
+
+static void crash_screen_start(void)
+{
+    osCreateThread(&s_fault_thread, 99, fault_main, NULL,
+                   s_fault_stack + sizeof(s_fault_stack) / 8, OS_PRIORITY_APPMAX);
+    osStartThread(&s_fault_thread);
+}
+
+// ---- status line (for testing) ---------------------------------------------
+
+// In the black bar under the game: frame count, the controller's buttons and
+// error bits, and how long the game ticks (T) and the drawing (D) of the last
+// refresh took, in microseconds, in hex (a refresh is 16667 = 411B).
+// Remove once the N64 version works.
+static void status_line(uint16_t *fb)
+{
+    char a[24], b[24], c[24], d[24];
+    crash_hex(a, "F", s_frame);
+    crash_hex(b, "B", ((uint32_t)s_held << 8) | s_cont_errno);
+    crash_hex(c, "T", s_tick_us);
+    crash_hex(d, "D", s_draw_us);
+    if (s_crashes > 0) {        // a thread crashed: where, in a box over the game
+        char e[24], f[24], g[24], h[24];
+        for (int y = 96; y < 150; y++) {
+            for (int x = 16; x < 304; x++) {
+                fb[y * N64_SCREEN_W + x] = 0x0001 | (10 << 1);    // dark blue
+            }
+        }
+        crash_hex(e, "PC", s_crash[1]);
+        crash_hex(f, "RA", s_crash[2]);
+        crash_hex(g, "BV", s_crash[3]);
+        crash_hex(h, "C", (s_crash[0] << 24) | (s_crash[4] & 0xFFFFFF));
+        crash_text(fb, 24, 100, "CRASHED");
+        crash_text(fb, 24, 112, e);
+        crash_text(fb, 160, 112, f);
+        crash_text(fb, 24, 126, g);
+        crash_text(fb, 160, 126, h);
+    }
+    crash_text(fb, 0, 224, a);
+    crash_text(fb, 80, 224, b);
+    crash_text(fb, 160, 224, c);
+    crash_text(fb, 240, 224, d);
+}
+
+// ---- start -----------------------------------------------------------------
+
+// Called by NuSystem's graphics thread on every screen refresh; pending: the
+// graphics tasks not finished yet.
+static OSTime s_last_time;      // CPU clock at the last callback
+static uint64_t s_time_accum;   // clock counts not yet turned into ticks
+
+static void frame_callback(int pending)
+{
+    // The game's 120.03 Hz from the CPU clock (OS_CPU_COUNTER counts a
+    // second), so the game keeps its speed even when a refresh is missed.
+    OSTime now = osGetTime();
+    s_time_accum += (now - s_last_time) * 120026u;
+    s_last_time = now;
+    const uint64_t per_tick = (uint64_t)OS_CPU_COUNTER * 1000u;
+    int ticks = (int)(s_time_accum / per_tick);
+    s_time_accum %= per_tick;
+    if (ticks > 8) ticks = 8;              // never try to catch up more than this
+
+    read_controller();
+    audio_frame();
+    OSTime t0 = osGetTime();
+    while (ticks-- > 0) {
+        pw_game_tick(s_buttons);
+        speaker_tick();
+        sample_tick();
+    }
+    OSTime t1 = osGetTime();
+    s_can_draw = pending < 1;
+    pw_game_draw();
+    OSTime t2 = osGetTime();
+    s_tick_us = (uint32_t)OS_CYCLES_TO_USEC(t1 - t0);
+    s_draw_us = (uint32_t)OS_CYCLES_TO_USEC(t2 - t1);
+}
+
+void mainproc(void)
+{
+    crash_screen_start();
+    nuGfxInit();
+    nuContInit();
+    audio_open();
+    eeprom_open();
+    pw_audio_external_samples(true);
+    if (!pak_rom_open(rom_read, (uint32_t)(pw_pak_end - pw_pak_start)) || !pw_game_init()) {
+        for (;;) {}                          // no game data: nothing to show
+    }
+
+    s_refresh_millihz = osTvType == OS_TV_PAL ? 50000u : 60000u;
+    s_last_time = osGetTime();
+    nuGfxFuncSet((NUGfxFunc)frame_callback);
+    nuGfxDisplayOn();
+    for (;;) {}
+}

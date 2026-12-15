@@ -30,6 +30,24 @@ void pw_audio_play(int id);
 void pw_audio_enable(bool on);
 bool pw_audio_enabled(void);
 
+// For a platform that plays the samples itself instead of mixing them with
+// pw_audio_render (the N64, from a copy in its ROM): before pw_audio_load,
+// true makes pw_audio_load read only the samples' sizes. The core still decides
+// which sound plays (priorities, the size limits); the platform asks once per
+// 120 Hz tick with pw_audio_sample_step.
+void pw_audio_external_samples(bool on);
+
+// Returns what to do this tick: 1..18 start sample X<n> (stopping the one
+// playing), -1 stop the one playing, 0 nothing. *bank (if not NULL) is set to
+// the sample set: 0 = episode 1's (PW1.MIS), 1 = episodes 2 and 3's (PW.MIS).
+int pw_audio_sample_step(int *bank);
+
+// For a platform that plays the speaker sounds itself instead of mixing them
+// with pw_audio_render (the N64, through its synthesizer): call once per
+// 120 Hz tick; returns the tone for this tick as a PC timer divisor
+// (frequency 1193182 / divisor), 0 for silence.
+int pw_audio_speaker_step(void);
+
 // Mixes n mono 16-bit samples at `rate` samples a second into out.
 void pw_audio_render(int16_t *out, int n, int rate);
 

@@ -9,6 +9,10 @@ second (60 ticks per quarter note at 120 beats a minute).
 
     python tools/xmi2mid.py [PAK] [OUT_DIR]      (default: data/pw.pak, build/music)
     python tools/xmi2mid.py --events NAME SEQ TICKS   print the messages, for tests
+    python tools/xmi2mid.py --n64 PAK OUT_DIR         the songs for the N64 build:
+        song_NN.mid in play order, list.txt (their order), silence.mid (a quiet
+        10-minute song for the sound effects to play over) and songs.h (which
+        game song is which number)
 
 Output: one file per song, e.g. PW1_M30_0.mid. A song that ends starts again
 in the game, so the file covers one pass. A song with a loop that repeats
@@ -299,7 +303,49 @@ def events(files, name, seq, ticks):
     return lines
 
 
+def silence_midi():
+    """A song with no notes that lasts 10 minutes: the N64's sound effect
+    player needs a song playing to send notes over."""
+    track = bytearray(b'\x00\xFF\x51\x03' + (500000).to_bytes(3, 'big'))
+    track += b'\x00\xBF\x07\x00'                       # channel 16 volume 0
+    track += varlen(120 * 600) + b'\xBF\x07\x00'
+    track += b'\x00\xFF\x2F\x00'
+    return b'MThd' + struct.pack('>IHHH', 6, 0, 1, 60) + b'MTrk' + struct.pack('>I', len(track)) + bytes(track)
+
+
+def write_n64(pak, out_dir):
+    files = read_pak(pak)
+    os.makedirs(out_dir, exist_ok=True)
+    songs = []
+    for name in music_names(files):
+        b = files[name]
+        for seq in range(song_count(b)):
+            events, _ = find_song(b, 0, len(b), seq)
+            n = len(songs)
+            with open(os.path.join(out_dir, 'song_%02d.mid' % n), 'wb') as f:
+                f.write(midi_file(*play(events)))
+            songs.append((name, seq))
+    with open(os.path.join(out_dir, 'silence.mid'), 'wb') as f:
+        f.write(silence_midi())
+    with open(os.path.join(out_dir, 'list.txt'), 'w') as f:
+        for n in range(len(songs)):
+            f.write('song_%02d\n' % n)
+        f.write('silence\n')
+    with open(os.path.join(out_dir, 'songs.h'), 'w') as f:
+        f.write('// songs.h - written by tools/xmi2mid.py --n64: the game\'s songs in the\n'
+                '// order of songs.sbk (the N64 sequence bank), then the silent song.\n')
+        f.write('#define PW_SONG_COUNT %d\n#define PW_SONG_SILENCE %d\n' % (len(songs), len(songs)))
+        f.write('static const struct { const char *name; int seq; } k_songs[PW_SONG_COUNT] = {\n')
+        for name, seq in songs:
+            f.write('    { "%s", %d },\n' % (name, seq))
+        f.write('};\n')
+    print('%d songs and the silent one written to %s' % (len(songs), out_dir))
+
+
 def main(argv):
+    if argv and argv[0] == '--n64':
+        write_n64(argv[1], argv[2])
+        return 0
     if argv and argv[0] == '--events':
         files = read_pak(os.path.join(ROOT, 'data', 'pw.pak'))
         print('\n'.join(events(files, argv[1], int(argv[2]), int(argv[3]))))

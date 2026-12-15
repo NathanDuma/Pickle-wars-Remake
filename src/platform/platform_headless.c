@@ -36,9 +36,21 @@
 static const char *s_outdir;
 static int s_trace;                     /* --trace: print pw_play_debug_state each frame */
 static int s_hash;                      /* --hash: print frame checksums, write no images */
+static int s_no_keyboard;
 static int s_mem;                       /* --mem: print the arena's peak use */
 static int s_month;                     /* 0: no clock, as on the N64 */
 static uint32_t s_seed;
+
+void Platform_MusicSong(const char *name, int seq)
+{
+    (void)name;
+    (void)seq;
+}
+
+bool Platform_HasKeyboard(void)
+{
+    return !s_no_keyboard;
+}
 
 int Platform_GetMonth(void) { return s_month; }
 uint32_t Platform_Seed(void) { return s_seed; }
@@ -309,6 +321,9 @@ int main(int argc, char **argv)
             a++;
         } else if (argc > a && strcmp(argv[a], "--mem") == 0) {
             s_mem = 1;                          /* print the arena's peak use at the end (stderr) */
+            a++;
+        } else if (argc > a && strcmp(argv[a], "--no-keyboard") == 0) {
+            s_no_keyboard = 1;                  /* like the N64: menus without the keyboard rows */
             a++;
         } else if (argc > a && strcmp(argv[a], "--eeprom") == 0) {
             s_eeprom = 1;                       /* saves in one 2 KB image, as on the N64 */

@@ -127,8 +127,31 @@ static void set_menu(const char *title, const char *const *items, int n)
     game.menu.title = title;
     for (i = 0; i < n && i < PW_MENU_MAX; i++) game.menu.items[i] = items[i];
     game.menu.n = n;
+    game.menu_mapped = false;
     pw_ui_menu_layout(&game.menu, &game.world.font);
     game.modal = MODAL_MENU;
+}
+
+// A menu without the rows whose bits are set in `hidden` (when there is no
+// keyboard); choices still come back as rows of the full menu.
+static void set_menu_except(const char *title, const char *const *items, int n, uint32_t hidden)
+{
+    static const char *rows[PW_MENU_MAX];
+    int ids[PW_MENU_MAX] = { 0 };
+    int shown = 0;
+
+    if (Platform_HasKeyboard()) {
+        hidden = 0;
+    }
+    for (int i = 0; i < n && i < PW_MENU_MAX; i++) {
+        if (!(hidden & (1u << i))) {
+            ids[shown] = i;
+            rows[shown++] = items[i];
+        }
+    }
+    set_menu(title, rows, shown);
+    memcpy(game.menu_ids, ids, sizeof(ids));
+    game.menu_mapped = hidden != 0;
 }
 
 
@@ -159,10 +182,10 @@ void game_open_menu_id(int ask)
     case ASK_MAIN:
         for (i = 0; i < 10; i++) rows[i] = k_main[i];
         if (game.played) rows[0] = "Back to game";
-        set_menu("   MAIN MENU", rows, 10);
+        set_menu_except("   MAIN MENU", rows, 10, 1u << 9);              // Quit
         break;
     case ASK_OPTIONS:
-        set_menu("  OPTIONS", k_opts, 8);
+        set_menu_except("  OPTIONS", k_opts, 8, (1u << 4) | (1u << 5));  // keyboard, joystick
         break;
     case ASK_LANGUAGE:
         set_menu("LANGUAGE", k_lang, 2);
@@ -173,7 +196,7 @@ void game_open_menu_id(int ask)
         game.menu.sel = game.difficulty;
         break;
     case ASK_SOUND:
-        set_menu("Sound & Music", k_sound, 4);
+        set_menu_except("Sound & Music", k_sound, 4, 1u << 3);           // sound card
         break;
     case ASK_SAVE:                                  // slots 1..9
         for (i = 1; i < 10; i++) {

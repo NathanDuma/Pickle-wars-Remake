@@ -146,6 +146,12 @@ def tests():
         '@00..E..X..D.D.D.E..D.D.D.D.E..{K}..{J}..{I}..{M}..{B}..{Y}' + dots(10) + 'X..X..X..'
         + '@00..E..X..D.D.D.E..D.D.D.D.D.D.D.E..D.E..X..X..X..',
         '@00..E....' + '{K}' * 10 + dots(5) + 'X' + dots(5) + 'X' + dots(5)])
+    # without a keyboard (the N64): the menus hide "Quit", "Keyboard redefine",
+    # "Joystick" and the sound card; every row left must still do its own thing
+    t['no_keyboard_menus'] = (['--no-keyboard'], '@00..E..X..' + 'D.' * 9 + dots(5)
+                              + 'X..D.D.D.E..' + 'D.' * 6 + dots(5) + 'U.U.E..' + dots(10)
+                              + 'X..D.D.D.E..' + 'D.D.D.D.E..' + 'D.D.D.E..' + dots(10)
+                              + 'X..D.D.D.E..D.D.D.E..U.U.U.E' + dots(10))
     # the same tests with the saves in one 2 KB image, as on the N64 (EEPROM):
     # they must give exactly the same results as with files
     for base in ('save_restore', 'save_restore_2', 'config_restore', 'menu_options_6', 'menu_options_7', 'lang_romanian', 'keys'):
@@ -243,15 +249,16 @@ def main():
                 n = next((i for i in range(min(len(got), len(want))) if got[i] != want[i]), min(len(got), len(want)))
                 report.append('FAIL  xmi2mid %s %d: message %d differs from the game\'s player' % (song, seq, n))
                 failed += 1
-    # the save image checks, a separate small program
-    for exe_name in ('test_save_image.exe', 'test_save_image'):
-        p = os.path.join(ROOT, 'build', exe_name)
-        if os.path.exists(p) and only is None:
-            r = subprocess.run([p], capture_output=True, text=True)
-            if r.returncode != 0:
-                report.append(r.stdout.strip() or 'FAIL  save_image: exit %d' % r.returncode)
-                failed += 1
-            break
+    # small check programs: the save image, and the N64 platform's portable parts
+    for prog, args in (('test_save_image', []), ('test_n64_logic', [PAK])):
+        for exe_name in (prog + '.exe', prog):
+            p = os.path.join(ROOT, 'build', exe_name)
+            if os.path.exists(p) and only is None:
+                r = subprocess.run([p] + args, capture_output=True, text=True)
+                if r.returncode != 0:
+                    report.append(r.stdout.strip() or 'FAIL  %s: exit %d' % (prog, r.returncode))
+                    failed += 1
+                break
     for name, out in results:
         path = os.path.join(BASELINE, baseline_name(name) + '.txt')
         if not os.path.exists(path) and baseline_name(name) != name:

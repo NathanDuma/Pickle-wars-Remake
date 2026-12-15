@@ -147,7 +147,7 @@ Results (measured with the headless runner, which now has `--mem`):
 - **Memory.** The level arena never holds more than 386 KB (level 28, and the Language menu), over every test, so it shrank from 2 MB to 512 KB. All the core's fixed memory (arena, cinematic pages, sounds, music, texts, game state) is now 1.57 MB, and its code about 100 KB on the PC. With two 320x240 16-bit frame buffers (300 KB) and the N64 libraries and audio heap, that fits the 4 MB console with room to spare: no Expansion Pak needed. The level viewer (85 KB) can stay out of the N64 build.
 - **Data access.** The core reaches the pak only through the `Platform_Asset*` / `Platform_LoadAsset` calls, which copy into the core's own buffers, so the N64 can DMA each asset from ROM. Saves, high scores and settings go through `Platform_FileRead` / `Platform_FileWrite` only.
 - **Screen, timing, input.** Already as planned: a 320x200 8-bit frame plus palette, `Platform_TicksDue()` for the 120 Hz tick, and `PW_BTN_*` buttons.
-- **Floating point.** None anywhere in the core now: the two `double` sums in `pw_audio.c` (sound timing) became whole-number sums, checked to give the same result for every tone at every common sample rate.
+- **Floating point.** None anywhere in the core now: the `double` sums in `pw_audio.c` (sound timing, and the sample rate step, which was missed at first) became whole-number sums, checked to give the same result for every tone at every common sample rate.
 - **Byte order.** Every multi-byte read and write of game data goes through the `pw_read_*_le` / `pw_write_*_le` helpers (checked: no pointer casts, unions or `memcpy` into wider types). The test runner's sound checksum now reads samples as little-endian bytes, so a big-endian machine gives the same checksums. **Not yet run:** this workspace has no MIPS compiler or QEMU and can't install one, so the big-endian test run waits for the N64 toolchain.
 
 **Done when:** `check.bat` passes (yes), peak memory fits the budget (yes), and the big-endian test run matches (waiting for a MIPS toolchain).
@@ -160,13 +160,14 @@ Same repo; a new platform folder and build:
 
 ```
 src/platform/n64/      platform_n64.c, gfx, audio, input, save, rtc
-n64/Makefile           builds pickle.z64
+n64/pickle.mk           builds pickle.z64
 n64/spec               ROM layout (code, then pw.pak as raw data)
 ```
 
 - **Toolchain (decided):** the Modern SDK (CrashOveride's n64sdkmod): Nintendo's libultra 2.0L and NuSystem, as in Bow and Arrow 64, but with GCC 12 (mips64-elf) instead of the 1990s KMC compiler. Bow and Arrow 64 was built with the original Windows SDK (`c:\ultra`, KMC GCC, `mild`); that compiler is too old for this project's C11, so it is not used. The Modern SDK runs in **WSL2 with Ubuntu 22.04** on the Windows laptop (it is only for Debian/Ubuntu). Docker would also work but is heavier; GitHub Actions could compile-check the code, but the playable ROM needs the game data, which stays out of GitHub, so ROMs are built on the laptop.
+  - **Status: the toolchain works** (12 Dec): `setup_n64.bat` installed it and built the NuSystem demo `nu0` (`build/n64/reference/demo_nu0.z64`). On the laptop, `wsl --install` made a distribution called plain "Ubuntu", which is Ubuntu 26.04 rather than 22.04; the SDK works there anyway (it also needed the `cpp` package). The SDK includes General MIDI instrument banks (`/usr/lib/n64/soundbanks/GenMidiBank.ctl`/`.tbl`) and the sequence tools, so the music can play through the N64's own sequence player.
   - `setup_n64.bat` (runs `tools/setup_n64.sh` as root in Ubuntu, once): installs the SDK packages, sets `ROOT` and the compiler path for every shell, builds a NuSystem demo to prove the toolchain, and copies the demo's makefile and linker script to `build/n64/reference/` as the model for ours. Log: `build/n64/setup_log.txt`.
-  - `build_n64.bat`: builds the ROM in Ubuntu (`n64/Makefile`), log in `build/n64/build_log.txt`, ROM `build/n64/pickle.z64`. Claude starts it from File Explorer and reads the log, like `check.bat`.
+  - `build_n64.bat`: builds the ROM in Ubuntu (`n64/pickle.mk`), log in `build/n64/build_log.txt`, ROM `build/n64/pickle.z64`. Claude starts it from File Explorer and reads the log, like `check.bat`.
 - **Testing:** the **ares** emulator first (accurate, so "full speed in ares" means something), then the EverDrive 64 with your existing USB upload script when the cart is connected.
 - **Memory (decided): no Expansion Pak.** The game needs about 1.6 MB of the 4 MB plus about 0.3 MB of frame buffers. The ROM declares that it does not use the Expansion Pak.
 - **Frame rate (decided): a steady 60 Hz picture, never dropping a frame.** The game itself keeps its original pace: the 120 Hz tick and about 15 game steps a second at the default speed, with the pickle moving 8 pixels at a time, as on DOS. (The 60 fps work on Super Mario 64 is a different problem: there the 3D drawing is too slow, and some mods also guess in-between positions.) A "smooth motion" option that draws scrolling and moving things between game steps can come later, as an extra; it changes how the game looks, so it is off by default.
@@ -179,8 +180,26 @@ n64/spec               ROM layout (code, then pw.pak as raw data)
 - **Romanian and Christmas mode** stay as menu options.
 - **Saves:** everything in the cartridge EEPROM, no Controller Pak. Ready: `src/platform/save_image.c` packs every file the game saves into one 2 KB image: the settings (13 bytes), 11 saves of 37 bytes (the player's 9, "Last game played" and the level-start save) and the high scores (140 bytes), each with its length and starting on an 8-byte EEPROM block, after a 16-byte header ("PWSV", version, checksum). 616 bytes in all: too big for the 4 Kbit EEPROM (512 bytes), so the ROM uses the 16 Kbit one (2 KB), which the EverDrive 64 and emulators support. A blank, damaged or older image reads as "no saves". The N64 platform only has to read the EEPROM into the image at start-up and write back the header blocks and the file's blocks after each save. Tested here: `tests/test_save_image.c` (run by `check.py`), and `pickle_headless --eeprom`, which runs the save, settings and language tests through the image and must give exactly the same results as with files.
 - **Christmas mode:** a menu switch, as on Windows (no date check).
-- **Music on the N64 (to work out after the SDK is installed):** the SDK's sequence player needs an instrument bank, and the SDK's own bank tools are Windows-only. Options: a General MIDI bank from the SDK's sound assets if one is included, or a small bank built from our own instruments. Sound effects (the PC speaker tones and the digitized sounds) can be mixed in software into the audio library's output.
+- **Music on the N64:** the SDK comes with a General MIDI instrument bank (`GenMidiBank`), so the songs from `tools/xmi2mid.py` can play through the sequence player with it. Sound effects (the PC speaker tones and the digitized sounds) can be mixed in software into the audio library's output.
 - **ROM:** the pak is placed in the ROM after the code and read by DMA, one asset at a time.
+
+**Status (15 Dec): the ROM runs in an emulator** (`build/n64/pickle.z64`, about 9.7 MB): picture, controller, music and sound effects work; it still feels a little choppy. Not yet tried on a real N64. What is in it:
+
+| Part | How | Checked how |
+|------|-----|-------------|
+| Start-up, threads | NuSystem, from the sample `nu0` (`n64/asm`, `n64/pickle.ld`, `n64/pickle.mk`); the game runs inside NuSystem's refresh callback; a fault thread keeps a crash box on screen | runs in the emulator |
+| Game data | `data/pw.pak` in its own ROM segment, read one asset at a time by DMA (`src/platform/pak_rom.c`) | `test_n64_logic` reads all 299 assets through 8-byte-aligned "cartridge" reads and compares them with the PC reader |
+| Picture | each refresh, the 8-bit picture is turned into the next 16-bit frame buffer through the palette, with black bars (`n64_logic.c`) | `test_n64_logic` (colours, bars, every pixel in place); speed untested |
+| Timing | 120.03 game ticks a second from the CPU clock (`osGetTime`), at most 8 per refresh, so a missed refresh doesn't slow the game | `test_n64_logic`; in the emulator |
+| Controller | stick or D-pad move, A jump, B throw, Start = Enter, Z = Esc (menu), C-up/C-down look, R = Yes, L = No, C-left sound on/off, C-right help | `test_n64_logic`; buttons checked against libultra's numbers when compiling |
+| Names | a letter picker: up/down change the letter, right adds one, left deletes, Start | `test_n64_logic` types "B9" |
+| Menus | no "Quit", "Keyboard redefine", "Joystick" or sound card choice when there is no keyboard (`Platform_HasKeyboard`) | the `no_keyboard_menus` test (headless `--no-keyboard`) |
+| Saves | the 2 KB EEPROM image (`save_image.c`); only the changed blocks are written | `test_save_image` and the `eeprom_*` tests |
+| Music | the songs converted at build time (`tools/n64_music.sh`: `xmi2mid.py`, `midicomp`, `sbc`) into one sequence bank, played on sequence player 0 with the SDK's General MIDI bank; the game says which song (`Platform_MusicSong`). (Sending the game's MIDI live froze the N64.) | the converter against the game's own player; plays in the emulator |
+| Sound effects | as with a sound card: the recorded ones (X1..X18, like "OOPS") from a 16-bit copy in the ROM (`tools/n64_samples.py`) on NuSystem's sound player, the core still choosing which plays (`pw_audio_external_samples`, `pw_audio_sample_step`); the rest as PC speaker tones, notes of a square-wave instrument over a silent song on sequence player 1 | `test_n64_logic` (start, stop, end, sound off, episode banks); speaker notes heard in the emulator, recordings not yet |
+| Memory | code and data end at 0x8021F0C0 (about 2 MB); the audio heap starts at 0x8033F800 and the frame buffers at 0x8038F800 | from the link map |
+
+Not done yet: smoother motion (the choppiness), the cheats (they are typed on a keyboard; a controller combination could replace them), help pages that name controller buttons, and anything the first test run shows.
 
 Order:
 

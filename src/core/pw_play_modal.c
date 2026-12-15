@@ -151,7 +151,7 @@ void game_modal_tick(uint32_t pressed)
         } else if (pressed & PW_BTN_ESCAPE) {
             game_menu_done(-1);
         } else if (pressed & PW_BTN_ENTER) {
-            game_menu_done(game.menu.sel);
+            game_menu_done(game.menu_mapped ? game.menu_ids[game.menu.sel] : game.menu.sel);
         }
         break;
     case MODAL_INPUT: {

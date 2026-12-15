@@ -507,6 +507,17 @@ static bool open_pak(const char *given)
 /* --festive / --no-festive override the date (for trying it out) */
 static int s_month_override = -1;
 
+void Platform_MusicSong(const char *name, int seq)
+{
+    (void)name;
+    (void)seq;
+}
+
+bool Platform_HasKeyboard(void)
+{
+    return true;
+}
+
 int Platform_GetMonth(void)
 {
     time_t now;

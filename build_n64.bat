@@ -5,11 +5,19 @@ rem The log goes to build\n64\build_log.txt.
 rem   build_n64.bat clean   removes the N64 build output first
 cd /d "%~dp0"
 if not exist build\n64 mkdir build\n64
-wsl -d Ubuntu-22.04 --cd "%CD%" -- bash -lc "if [ ! -f n64/Makefile ]; then echo 'n64/Makefile is not written yet'; exit 2; fi; make -f n64/Makefile %*" > build\n64\build_log.txt 2>&1
-if errorlevel 1 (
-    echo BUILD FAILED>> build\n64\build_log.txt
-) else (
-    echo BUILD OK>> build\n64\build_log.txt
+set LOG=build\n64\build_log.txt
+rem Which Ubuntu: "Ubuntu-22.04", or plain "Ubuntu"
+set WSL_UTF8=1
+set DISTRO=
+for /f "tokens=*" %%d in ('wsl -l -q') do if "%%d"=="Ubuntu-22.04" set DISTRO=Ubuntu-22.04
+if not defined DISTRO for /f "tokens=*" %%d in ('wsl -l -q') do if "%%d"=="Ubuntu" set DISTRO=Ubuntu
+wsl -l -v > %LOG% 2>&1
+if not defined DISTRO (
+    echo No Ubuntu found in WSL. Install it: wsl --install -d Ubuntu-22.04
+    echo NO UBUNTU>> %LOG%
+    goto end
 )
-type build\n64\build_log.txt
+wsl -d %DISTRO% --cd "%CD%" -- bash -lc "if [ ! -f n64/pickle.mk ]; then echo 'n64/pickle.mk is not written yet'; exit 2; fi; make -f n64/pickle.mk %* && echo BUILD OK || echo BUILD FAILED" >> %LOG% 2>&1
+type %LOG%
+:end
 pause

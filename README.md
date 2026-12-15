@@ -62,6 +62,8 @@ The N64 version uses the Modern SDK (libultra and NuSystem with a modern GCC) in
 
 The ROM needs no Expansion Pak.
 
+Controls on the N64: stick or D-pad to move, **A** jump, **B** throw, **Start** = Enter (menus, doors, messages), **Z** = the menu (Esc), **C-up/C-down** look up/down, **R** = Yes, **L** = No, **C-left** sound on/off, **C-right** help. To type a name: up/down change the letter, right adds a letter, left deletes, Start when done.
+
 ## Our own assets (`assets/`)
 | Folder | What |
 |---|---|
