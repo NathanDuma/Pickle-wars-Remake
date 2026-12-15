@@ -194,12 +194,14 @@ n64/spec               ROM layout (code, then pw.pak as raw data)
 | Controller | stick or D-pad move, A jump, B throw, Start = Enter, Z = Esc (menu), C-up/C-down look, R = Yes, L = No, C-left sound on/off, C-right help | `test_n64_logic`; buttons checked against libultra's numbers when compiling |
 | Names | a letter picker: up/down change the letter, right adds one, left deletes, Start | `test_n64_logic` types "B9" |
 | Menus | no "Quit", "Keyboard redefine", "Joystick" or sound card choice when there is no keyboard (`Platform_HasKeyboard`) | the `no_keyboard_menus` test (headless `--no-keyboard`) |
+| Help | with no keyboard, our own page naming the controller's buttons (`assets/n64/N64HELP.txt` → `N64/N64HELP` in the pak, Romanian in `assets/lang/ro`); the original's pages are about keys, joysticks and sound cards | seen in the headless runner |
+| Cheats | L + R held, then Z = E+L+M, C-down = A+R+C. New buttons `PW_BTN_CHEAT_ELM` / `PW_BTN_CHEAT_ARC`; with no keyboard A+R+C is a level chooser (up/down, Start, R finishes the level, Z closes) instead of digits typed blind. L + R + C-up shows the speed meter (hidden at start) | `test_n64_logic` (combos, nothing else counts while L+R are held); the `no_keyboard_cheats` test (refill, choose level 3, close, finish a level) |
 | Saves | the 2 KB EEPROM image (`save_image.c`); only the changed blocks are written | `test_save_image` and the `eeprom_*` tests |
 | Music | the songs converted at build time (`tools/n64_music.sh`: `xmi2mid.py`, `midicomp`, `sbc`) into one sequence bank, played on sequence player 0 with the SDK's General MIDI bank; the game says which song (`Platform_MusicSong`). (Sending the game's MIDI live froze the N64.) | the converter against the game's own player; plays in the emulator |
 | Sound effects | as with a sound card: the recorded ones (X1..X18, like "OOPS") from a 16-bit copy in the ROM (`tools/n64_samples.py`) on NuSystem's sound player, the core still choosing which plays (`pw_audio_external_samples`, `pw_audio_sample_step`); the rest as PC speaker tones, notes of a square-wave instrument over a silent song on sequence player 1 | `test_n64_logic` (start, stop, end, sound off, episode banks); speaker notes heard in the emulator, recordings not yet |
 | Memory | code and data end at 0x8021F0C0 (about 2 MB); the audio heap starts at 0x8033F800 and the frame buffers at 0x8038F800 | from the link map |
 
-Not done yet: the cheats (they are typed on a keyboard; a controller combination could replace them), help pages that name controller buttons, and anything the first test run shows.
+Not done yet: trying it on a real N64 (EverDrive), and anything that shows.
 
 Order:
 

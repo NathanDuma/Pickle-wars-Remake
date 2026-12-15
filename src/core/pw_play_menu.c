@@ -274,8 +274,7 @@ void game_menu_done(int r)
             break;
         case 1:                                     // Instructions
             game_from_menu(ASK_MAIN);
-            show_lines(load_lines(game.world.episode == 1 ? "PW1.MIS/PW1.H0" : "PW.MIS/PW.H0",
-                                  NULL, 0, HELP_LINES), -1, 30);
+            game_open_help();
             break;
         case 2:                                     // Ordering
             game_from_menu(ASK_MAIN);
@@ -430,11 +429,18 @@ void game_menu_done(int r)
 }
 
 // F1 / H: load "PW1.H0" as lines and show them in the text window at y =
-// 30, centred, scrolling
+// 30, centred, scrolling. With no keyboard (the N64) our own page that names
+// the controller's buttons (assets/n64/N64HELP.txt), if the pak has it: the
+// original's pages are about keys, joysticks and sound cards.
 void game_open_help(void)
 {
-    show_lines(load_lines(game.world.episode == 1 ? "PW1.MIS/PW1.H0" : "PW.MIS/PW.H0",
-                          NULL, 0, HELP_LINES), -1, 30);
+    const char *h0 = game.world.episode == 1 ? "PW1.MIS/PW1.H0" : "PW.MIS/PW.H0";
+
+    if (Platform_HasKeyboard()) {
+        show_lines(load_lines(h0, NULL, 0, HELP_LINES), -1, 30);
+    } else {
+        show_lines(load_lines("N64/N64HELP", h0, 0, HELP_LINES), -1, 30);
+    }
 }
 
 void game_open_quit_box(void)

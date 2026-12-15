@@ -29,6 +29,9 @@ Text tables read out of PW1.EXE (unpacked on the fly, never stored as code):
   "EXE/PW1.ABOUT"  the About box (DS:34E8, 18 lines)
   "EXE/PW1.ORDER"  the Ordering text (DS:0E8A, 173 lines)
   "LANG/RO/..."    the Romanian translation from assets/lang/ro (ours, in the repo)
+  "N64/..."        texts for a platform with no keyboard (the N64's help page),
+                   from assets/n64/*.txt (ours); their Romanian versions are in
+                   assets/lang/ro under the same names
   "ART/FESTIVE/.." the Christmas sprites from assets/festive/*.png (ours)
       lines separated by '\n'
 
@@ -203,6 +206,15 @@ def lang_items():
     return items
 
 
+def n64_items():
+    """assets/n64/*.txt (UTF-8) -> "N64/<name>"."""
+    d = os.path.join(ASSETS, 'n64')
+    if not os.path.isdir(d):
+        return []
+    return [('N64/%s' % fn[:-4].upper(), lang_encode(open(os.path.join(d, fn), encoding='utf-8').read()))
+            for fn in sorted(os.listdir(d)) if fn.endswith('.txt')]
+
+
 ICON_TILES = (8, 9, 10, 11)    # PW1.12 sprites: the walking pickle, first frame (2x2 of 16x16)
 
 
@@ -288,6 +300,7 @@ def main():
         print('warning: could not read PW1.EXE texts: %s' % e)
 
     items += lang_items()
+    items += n64_items()
     items += art_items()
     items += make_icon(items, os.path.dirname(out))
 

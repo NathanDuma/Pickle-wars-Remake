@@ -152,6 +152,13 @@ def tests():
                               + 'X..D.D.D.E..' + 'D.' * 6 + dots(5) + 'U.U.E..' + dots(10)
                               + 'X..D.D.D.E..' + 'D.D.D.D.E..' + 'D.D.D.E..' + dots(10)
                               + 'X..D.D.D.E..D.D.D.E..U.U.U.E' + dots(10))
+    # the cheats with no keyboard (the N64's button combos): the refill; the
+    # level chooser up twice to level 3 and go; opened, down, closed; opened,
+    # finish this level
+    t['no_keyboard_cheats'] = (['--no-keyboard'], '@00..E....' + dots(20) + 'G' * 6 + dots(5)
+                               + 'C' + dots(3) + 'U.U.E' + dots(80)
+                               + 'C' + dots(3) + 'D.X' + dots(10)
+                               + 'C' + dots(3) + 'y' + dots(200))
     # the same tests with the saves in one 2 KB image, as on the N64 (EEPROM):
     # they must give exactly the same results as with files
     for base in ('save_restore', 'save_restore_2', 'config_restore', 'menu_options_6', 'menu_options_7', 'lang_romanian', 'keys'):

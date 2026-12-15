@@ -124,6 +124,13 @@ int main(int argc, char **argv)
     expect(n64_buttons(0, 20, -20) == 0, "a resting stick moves");
     expect(n64_buttons(N64_DLEFT | N64_CUP, 0, 0) == (PW_BTN_LEFT | PW_BTN_LOOK_UP),
            "D-pad left + C-up");
+    expect(n64_buttons(N64_L, 0, 0) == PW_BTN_NO && n64_buttons(N64_R, 0, 0) == PW_BTN_YES,
+           "L / R alone aren't No / Yes");
+    expect(n64_buttons(N64_L | N64_R | N64_Z, 0, 0) == PW_BTN_CHEAT_ELM, "L+R+Z isn't the refill");
+    expect(n64_buttons(N64_L | N64_R | N64_CDOWN, 0, 0) == PW_BTN_CHEAT_ARC,
+           "L+R+C-down isn't the level chooser");
+    expect(n64_buttons(N64_L | N64_R | N64_CUP | N64_A, 40, 0) == 0,
+           "buttons count while L+R are held");
 
     // ---- timing: 120 ticks a second at 60 Hz (always 2) and at 50 Hz
     for (int hz = 50; hz <= 60; hz += 10) {

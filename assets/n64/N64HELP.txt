@@ -1,0 +1,69 @@
+       Instructions
+
+     N64 controller:
+
+Stick or D-pad.........Move
+A or Up................Jump
+B..............SaladShooter
+C-up................Look up
+C-down............Look down
+Start............Open door,
+               flip switch,
+             activate warp
+Z......................Menu
+R / L..............Yes / No
+C-left................Sound
+C-right................Help
+
+In the menus, move with the
+D-pad and choose with Start.
+To type a name: Up and Down
+change the letter, Right
+adds a letter, Left takes
+one away, Start is done.
+
+Collect SaladShooters: they
+let you throw vegetables.
+One vegetable makes an
+Alien faint, and they also
+break the spheres that
+block your way. Find all
+the SaladShooters on a
+level to help Arcadia beat
+the invasion.
+
+Carrots are your health.
+Keep the Pickles away:
+they steal your carrots!
+
+A red button starts a
+moving platform: stand at
+it and press Start. A
+switch is on when it
+blinks red.
+
+Doors and warps open with
+Start. If one doesn't,
+hold Start down and walk
+back and forth in front
+of it.
+
+The paper flying about is
+your mail: touch it to
+read it. Don't shoot it,
+or the mail machines that
+bring it. Alien flying
+machines look much the
+same: don't let those
+touch you!
+
+To save or load a game,
+press Z and choose
+"Game options". Saves
+stay on the cartridge.
+
+Press Z a couple of times
+to skip a cinematic.
+
+    Arcadia is counting
+         on YOU!

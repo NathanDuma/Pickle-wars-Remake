@@ -942,3 +942,10 @@ Ported as `pw_items.key_panel` + `draw_hud`. Headless test key `g` gives one key
 - The SDK probe (`tools/n64_sdk_info.sh`) now also copies `gbi.h` and other headers.
 
 - Result in the emulator: every meter reading 0 (under 0.05 ms shown as 0.0 for the times), no missed refreshes: a steady 60 frames a second, and the running animation looks right.
+
+## N64 port, controller polish (15 Dec)
+
+- Cheats on the controller, as the user chose: hold L + R, then Z (E+L+M) or C-down (A+R+C). The core gets them as two new buttons, `PW_BTN_CHEAT_ELM` and `PW_BTN_CHEAT_ARC`, next to the keyboard checks, so the PC is unchanged. With no keyboard, A+R+C's digits typed blind become a level chooser: a "Level n" box, up/down to pick, Start to go, R (Yes, the F key's job) to finish the level, Z to close; it waits for the combo's buttons to be let go first, so letting go of R doesn't finish the level. While L and R are both held no other button counts. New test `no_keyboard_cheats` (checked by trace: carrots 5 → 20, vegetables 5 → 25; level 1 → 3; closing changes nothing; R moves on to level 4). The first try used `c` in the test script, which the runner already uses as a hook; it is `G` now.
+- The speed meter is hidden at start; L + R + C-up shows or hides it.
+- Help with no keyboard is a page of our own (`assets/n64/N64HELP.txt`, Romanian in `assets/lang/ro/N64HELP.txt`, both written for this port): the buttons, typing names, and the game's tips in new words. `build_pak.py` adds `assets/n64/*.txt` as `N64/<name>`; `data/pw.pak` was rebuilt from the original files: the same 299 assets byte for byte, plus the two pages.
+- 367 tests pass. (Two Christmas tests needed re-recording in Claude's workspace only: its copy of the pak had the older can sprite.)
