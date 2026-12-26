@@ -954,3 +954,37 @@ Ported as `pw_items.key_panel` + `draw_hud`. Headless test key `g` gives one key
 
 - The original saves "Last game played" (slot 0) only when you quit, and it shows up in Restore game; the N64 has no Quit, so that never happened. With no keyboard, slot 0 is now written at every level start of a game being played (not in demos, and not when a game over reloads level 1, which clears "played" first). Play game, when slot 0 exists and no game is under way, opens a small menu: "Continue last game" (as Restore game: that level with the score, carrots and vegetables it began with) or "New game". The PC keeps the original's behaviour. Romanian: "JOACĂ", "Continuă ultimul joc", "Joc nou" (added to `extracted/ro_src/ui.py`; `strings.txt` regenerated, only those three lines new).
 - New test `no_keyboard_autosave`: three runs of the game sharing one save folder, like switching the N64 off and on (check.py already ran a list of scripts in one folder), plus its EEPROM twin. 369 tests pass.
+
+## Music through a SoundFont (15 Dec)
+
+- Music on Windows through TinySoundFont (one header, MIT, `src/platform/third_party/tsf.h`) and the GeneralUser GS SoundFont (32 MB, free to share, in `data\`, not in git). The game's MIDI messages go straight to it inside the audio callback, mixed with the sound effects; the Windows synth is the fallback and `--midi` forces it. `build.ps1 -Package` copies the SoundFont and its licence.
+- A high-resolution version for Windows was tried at the same time and taken out again (25 Dec): the Windows game keeps its original look.
+
+## N64 port, first run on the console (25 Dec)
+
+- Reported: the game works in the emulator, but on a real N64 the crash screen comes up right away, in the sound thread. The crash box's numbers are not known yet.
+- Tool: a small strict VR4300 interpreter (`build/n64/strict_emu/emu.c`, not in git) runs the real ROM's code with the OS and hardware calls replaced. RAM starts as garbage, and it stops on what a console traps and some emulators let through: unaligned accesses, bad addresses, float operations on denormals / NaN / out-of-range conversions, unaligned cartridge DMA. It does not model caches, the RSP / RDP or real timing.
+- Clean in it: NTSC and PAL, thousands of frames (of the intro and credits, see the next entry), largest audio buffers. So no float, alignment or uninitialised-memory fault was found; the audio heap (256 of 320 KB), the command list (at most 805 of 2048) and the game's stack (1.2 of 8 KB) have room.
+- Found by interrupting start-up at every instruction: `nuAuMgrInit` starts the audio thread before the players exist, and `alSndpNew` gives the synthesizer the sound player before its first event is queued. A screen refresh in between makes the audio thread "play" a blank event: a crash in `_sndpVoiceHandler`, bad address 0000001C, thread 6. 224 of 83,244 points crashed.
+- Fix: `audio_open` stops the audio thread after `nuAuMgrInit` and starts it when everything is ready. 0 of 83,253 points crash now. The window was short (about 220 instructions), so this may not be what the console hit: to be confirmed on the N64, or by the crash box's PC.
+- The crash box also shows SP and FC (the floating-point status). The 15 Dec ROM and its symbols are kept in `build/n64/rom_dec15`, to look up a PC from that build.
+- Confirmed (25 Dec): with the fixed ROM on the EverDrive 64 the user reports it is "perfect" on the real N64. Not reported separately yet: saves after a power-off, and a full playthrough.
+
+## N64 port, Christmas by the cartridge's clock (25 Dec)
+
+- Reported: no Christmas version on the N64, with an EverDrive 64 whose clock is right. `Platform_GetMonth` was still the stub that returns 0, and the ROM header didn't ask for the clock.
+- The header's save type byte is now 0x21 (16 Kbit EEPROM, plus bit 0: uses the clock). `platform_n64.c` reads the clock once at start: Joybus command 7, block 2, on the cartridge channel, in NuSystem's serial thread. `n64_rtc_month` checks the date makes sense (new checks in `test_n64_logic`). No clock: as before, no Christmas.
+- L + R + C-up (the speed meter) also shows the clock at the top: CLOCK, then day, month, year, status; or NO CLOCK.
+- In the strict interpreter with a made-up clock: December and January turn it on, July and no clock don't; 4,200 frames, most of them in level 1 (walking, jumping, throwing, pickups, monsters), without a fault, with the hat and the Christmas food on screen. To be confirmed on the console.
+- The interpreter's earlier runs (the entry above) only covered the intro and credits: its button presses never reached a level. They do now; the command list's most is 1347 of 2048 in play.
+
+## N64 port, menu settings and new buttons (25 Dec)
+
+- The console said NO CLOCK. Two reasons: an EverDrive doesn't offer the clock to a game with EEPROM saves (both answer on the same line), and this card's EverDrive OS is a 2.x from 2019, while RTC for games came with OS 3.04. So saves moved to SRAM (same 2 KB image, header 0x31), and Game options has a Christmas mode switch.
+- That OS also ignores the ROM header's save type, so nothing of ours was ever saved on this card (no file in `ED64/SAVE`). Added `ED=3` to the card's `save_db.txt`.
+- Correction: a new game's first autosave comes at the next level start (or after dying), not when it begins: level 1 is already loaded behind the menu.
+- Buttons: Start = menu, Z = doors, switches and warps; in windows A chooses and B goes back (`controller_keys` in `pw_play_modal.c`). A press that answered a window is ignored until let go, so it doesn't also jump or throw. Esc on the main menu now asks Continue / New game too when there is an autosave.
+- Settings in `CONFIG.PW1`, in bytes that were always 0, so old files still load: music and effects volume, Christmas mode, screen size. The sound mode (music off, all off) is now saved and used at start as well.
+- The jump's recording is half as loud as the others: played at twice its level, on both platforms. On the N64 the effects went from 75% to 100% of the sound player's volume.
+- Stretched screen: 5 rows become 6, the fifth drawn twice by the RDP, so no extra CPU work.
+- Checks: the strict interpreter now runs the display list too and compares all 320x240 pixels of every frame (9,002 frames: stretched, bars, switching), and keeps the SRAM between runs (autosave, power off, Continue). Two new tests, `no_keyboard_settings` and `no_keyboard_pad`. With the jump's gain off, only the changed menus differ from the old baseline; then re-recorded.

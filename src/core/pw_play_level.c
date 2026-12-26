@@ -13,6 +13,7 @@ void game_start_level_music(void)
 void game_start_level(int index)
 {
     game.level = index;
+    pw_festive_init();                         // the player may have changed it
     if (!pw_world_load(&game.world, index)) {
         game.world.ok = false;
         game.need_caption = true;

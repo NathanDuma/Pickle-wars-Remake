@@ -30,6 +30,11 @@ void pw_audio_play(int id);
 void pw_audio_enable(bool on);
 bool pw_audio_enabled(void);
 
+// How loud the effects are, 0..100 percent. pw_audio_render applies it; a
+// platform that plays the sounds itself asks for it.
+void pw_audio_set_volume(int percent);
+int  pw_audio_volume(void);
+
 // For a platform that plays the samples itself instead of mixing them with
 // pw_audio_render (the N64, from a copy in its ROM): before pw_audio_load,
 // true makes pw_audio_load read only the samples' sizes. The core still decides

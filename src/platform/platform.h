@@ -55,6 +55,13 @@ void Platform_MidiOut(uint32_t msg);
  * the song repeats until the next call. Others do nothing here. */
 void Platform_MusicSong(const char *name, int seq);
 
+/* How loud the music is, 0..100 percent. */
+void Platform_MusicVolume(int percent);
+
+/* For a platform with a taller screen than the game's (the N64): true
+ * stretches the picture to fill it, false leaves black bars. Others ignore it. */
+void Platform_StretchScreen(bool on);
+
 /* ---- Files the game writes (saves, high scores, config) ------------------ */
 /* `name` is the original DOS name, e.g. "SAVE3.PW1", "HIGH.PW1".
  * Read returns bytes read (0 = missing). */

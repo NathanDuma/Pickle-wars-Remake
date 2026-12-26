@@ -1,13 +1,15 @@
 /*
  * platform_sdl2.c - Windows / macOS / Linux platform layer (SDL2).
  *
- * Usage: pickle [--viewer] [--debug] [--festive | --no-festive] [path/to/pw.pak]
+ * Usage: pickle [--viewer] [--debug] [--festive | --no-festive] [--midi] [path/to/pw.pak]
  *   --debug: F9 / F10 jump to the level before / after (instead of help)
+ *   --midi: music through Windows' MIDI synth, not the SoundFont
  * Default pack locations tried: data/pw.pak, then next to / above the exe.
  */
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -15,6 +17,10 @@
 #include "pak_mem.h"
 #include "../core/pw_game.h"
 #include "../core/pw_audio.h"
+
+/* SoundFont music (TinySoundFont, MIT licence, src/platform/third_party) */
+#define TSF_IMPLEMENTATION
+#include "third_party/tsf.h"
 
 static SDL_Window   *s_window;
 static SDL_Renderer *s_renderer;
@@ -24,7 +30,11 @@ static bool       s_debug;        /* --debug: F9 / F10 skip levels */
 static Uint64        s_last_counter;
 static double        s_tick_accum;
 static SDL_AudioDeviceID s_audio;
+static tsf          *s_sf;          /* the SoundFont synth, NULL: Windows' MIDI synth */
+static bool          s_no_soundfont;    /* --midi */
 static int           s_audio_rate;
+static int           s_music_volume = 100;  /* percent */
+static const float   k_sf_gain = 0.70795f;  /* the SoundFont at 100%: -3 dB */
 
 /* ---------------------------------------------------------------- timing */
 
@@ -348,6 +358,41 @@ static void SDLCALL audio_callback(void *user, Uint8 *stream, int len)
 {
     (void)user;
     pw_audio_render((int16_t *)stream, len / 2, s_audio_rate);
+    if (s_sf != NULL) {
+        tsf_render_short(s_sf, (short *)stream, len / 2, 1);   /* the music, mixed in */
+    }
+}
+
+/* The music through a General MIDI SoundFont (data/GeneralUser-GS.sf2, or
+ * PW_SOUNDFONT=file) instead of Windows' own MIDI synth, if one is found. */
+static void open_soundfont(void)
+{
+    static const char *const k_names[] = {
+        "data/GeneralUser-GS.sf2", "../data/GeneralUser-GS.sf2", "../../data/GeneralUser-GS.sf2"
+    };
+    char path[1024];
+    char *base;
+    int i, ch;
+
+    if (s_audio == 0 || s_no_soundfont) return;
+    if (getenv("PW_SOUNDFONT") != NULL) {
+        s_sf = tsf_load_filename(getenv("PW_SOUNDFONT"));
+    }
+    base = SDL_GetBasePath();
+    for (i = 0; s_sf == NULL && i < 3; i++) {
+        s_sf = tsf_load_filename(k_names[i]);
+        if (s_sf == NULL && base != NULL) {
+            SDL_snprintf(path, sizeof(path), "%s%s", base, k_names[i]);
+            s_sf = tsf_load_filename(path);
+        }
+    }
+    SDL_free(base);
+    if (s_sf == NULL) return;
+    tsf_set_output(s_sf, TSF_MONO, s_audio_rate, -3.0f);
+    tsf_set_max_voices(s_sf, 64);
+    for (ch = 0; ch < 16; ch++) {
+        tsf_channel_set_presetnumber(s_sf, ch, 0, ch == 9);    /* channel 10: drums */
+    }
 }
 
 static void open_audio(void)
@@ -391,16 +436,32 @@ void Platform_AudioLock(bool lock)
 static HMIDIOUT s_midi;
 static bool  s_midi_tried;
 
+static bool soundfont_midi(uint32_t msg);
+static void midi_volume(int percent);
+
 void Platform_MidiOut(uint32_t msg)
 {
+    if (soundfont_midi(msg)) {
+        return;
+    }
     if (!s_midi_tried) {
         s_midi_tried = true;
         if (midiOutOpen(&s_midi, MIDI_MAPPER, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR) {
             s_midi = NULL;
         }
+        midi_volume(s_music_volume);
     }
     if (s_midi != NULL) {
         midiOutShortMsg(s_midi, (DWORD)msg);
+    }
+}
+
+/* Windows' synth: the volume of this program's MIDI output (both sides). */
+static void midi_volume(int percent)
+{
+    if (s_midi != NULL) {
+        DWORD v = (DWORD)(percent * 0xFFFF / 100);
+        midiOutSetVolume(s_midi, v | (v << 16));
     }
 }
 
@@ -413,9 +474,56 @@ static void close_midi(void)
     }
 }
 #else
-void Platform_MidiOut(uint32_t msg) { (void)msg; }
+static bool soundfont_midi(uint32_t msg);
+void Platform_MidiOut(uint32_t msg) { soundfont_midi(msg); }
 static void close_midi(void) { }
+static void midi_volume(int percent) { (void)percent; }
 #endif
+
+void Platform_StretchScreen(bool on) { (void)on; }      /* the window can be any size */
+
+void Platform_MusicVolume(int percent)
+{
+    s_music_volume = percent;
+    if (s_sf != NULL) {
+        SDL_LockAudioDevice(s_audio);
+        tsf_set_volume(s_sf, k_sf_gain * (float)percent / 100.0f);
+        SDL_UnlockAudioDevice(s_audio);
+    }
+    midi_volume(percent);
+}
+
+/* A MIDI message to the SoundFont synth; false if there is none. */
+static bool soundfont_midi(uint32_t msg)
+{
+    int status = (int)(msg & 0xFF), ch = status & 0x0F;
+    int d1 = (int)((msg >> 8) & 0x7F), d2 = (int)((msg >> 16) & 0x7F);
+
+    if (s_sf == NULL) return false;
+    SDL_LockAudioDevice(s_audio);
+    switch (status & 0xF0) {
+    case 0x80:
+        tsf_channel_note_off(s_sf, ch, d1);
+        break;
+    case 0x90:
+        if (d2 == 0) tsf_channel_note_off(s_sf, ch, d1);
+        else tsf_channel_note_on(s_sf, ch, d1, d2 / 127.0f);
+        break;
+    case 0xB0:
+        tsf_channel_midi_control(s_sf, ch, d1, d2);
+        break;
+    case 0xC0:
+        tsf_channel_set_presetnumber(s_sf, ch, d1, ch == 9);
+        break;
+    case 0xE0:
+        tsf_channel_set_pitchwheel(s_sf, ch, d1 | (d2 << 7));
+        break;
+    default:
+        break;
+    }
+    SDL_UnlockAudioDevice(s_audio);
+    return true;
+}
 
 /* ----------------------------------------------------------------- saves (TODO) */
 
@@ -565,6 +673,8 @@ int main(int argc, char **argv)
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--viewer") == 0) {
             pw_game_set_mode(PW_MODE_VIEWER);
+        } else if (strcmp(argv[i], "--midi") == 0) {
+            s_no_soundfont = true;                       /* Windows' MIDI synth, not the SoundFont */
         } else if (strcmp(argv[i], "--debug") == 0) {
             s_debug = true;
         } else if (strcmp(argv[i], "--festive") == 0) {
@@ -597,6 +707,7 @@ int main(int argc, char **argv)
 
     SDL_StartTextInput();
     open_audio();
+    open_soundfont();
     if (!pw_game_init()) {
         fprintf(stderr, "Game init failed (pack has no screens or palettes?)\n");
         return 1;
@@ -616,6 +727,12 @@ int main(int argc, char **argv)
     }
 
     close_midi();
+    if (s_sf != NULL) {
+        SDL_LockAudioDevice(s_audio);
+        tsf_close(s_sf);
+        s_sf = NULL;
+        SDL_UnlockAudioDevice(s_audio);
+    }
     if (s_audio != 0) {
         SDL_CloseAudioDevice(s_audio);
     }

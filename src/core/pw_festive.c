@@ -16,6 +16,7 @@
 #include "../platform/platform.h"
 
 static bool s_active;
+static int s_mode = PW_FESTIVE_BY_DATE;  // the player's choice
 static int s_style;                       // PW_FESTIVE_* for this game
 
 // ---- colours ----------------------------------------------------------------
@@ -622,10 +623,23 @@ void pw_festive_draw_hat(uint8_t *fb, const pw_rect *clip, int frame, int x, int
 
 // ---- setting up ---------------------------------------------------------------------
 
+void pw_festive_set_mode(int mode)
+{
+    if (mode >= PW_FESTIVE_BY_DATE && mode <= PW_FESTIVE_NEVER) {
+        s_mode = mode;
+    }
+}
+
+int pw_festive_mode(void)
+{
+    return s_mode;
+}
+
 void pw_festive_init(void)
 {
     int month = Platform_GetMonth();
-    s_active = month == 12 || month == 1;
+    s_active = s_mode == PW_FESTIVE_ALWAYS ||
+               (s_mode == PW_FESTIVE_BY_DATE && (month == 12 || month == 1));
     s_style = s_active ? PW_FESTIVE_HAT : PW_FESTIVE_OFF;
 }
 

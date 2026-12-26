@@ -1,7 +1,7 @@
 /*
  * Pickle Wars ROM header, from the NuSystem sample nu0 (Modern SDK). Changes:
  * the name, the Advanced Homebrew header ("ED"), region-free, and the save
- * type (16 Kbit EEPROM) so emulators and the EverDrive know it.
+ * type (256 Kbit SRAM) so emulators and the EverDrive know it.
  */
 /*
  * ROM header
@@ -34,4 +34,4 @@
 .ascii "N"                      /* Cartridge Type ("N")*/
 .ascii "ED"                     /* Cartridge ID: "ED" = Advanced Homebrew ROM Header */
 .ascii "A"                      /* Region: A = all regions */
-.byte  0x20                     /* Advanced Homebrew ROM Header: savetype 2 = 16 Kbit EEPROM (high nibble) */
+.byte  0x31                     /* Advanced Homebrew ROM Header: savetype 3 = 256 Kbit SRAM (high nibble); bit 0 = uses the cartridge's clock. Not EEPROM: an EverDrive has no clock for a game with EEPROM saves */

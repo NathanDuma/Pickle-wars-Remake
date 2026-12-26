@@ -7,20 +7,21 @@ A sau Sus.........Săritură
 B..............SaladShooter
 C-sus.........Privește sus
 C-jos..........Privește jos
-Start........Deschide ușa,
+Z............Deschide ușa,
         apasă comutatorul,
           pornește warp-ul
-Z......................Meniu
+Start..................Meniu
 R / L...............Da / Nu
 C-stânga..............Sunet
 C-dreapta...........Ajutor
 
 În meniuri te miști cu
-D-pad-ul și alegi cu Start.
+D-pad-ul. A alege, B merge
+înapoi sau închide meniul.
 Ca să scrii un nume: Sus și
 Jos schimbă litera, Dreapta
 adaugă o literă, Stânga
-șterge una, Start termină.
+șterge una, A termină.
 
 Adună SaladShooter-e: cu ele
 arunci cu legume. O legumă
@@ -38,14 +39,14 @@ Morcovii sunt viața ta.
 
 Un buton roșu pornește o
 platformă mobilă: stai
-lângă el și apasă Start.
+lângă el și apasă Z.
 Un comutator e pornit când
 clipește roșu.
 
 Ușile și warp-urile se
-deschid cu Start. Dacă
+deschid cu Z. Dacă
 unul nu se deschide, ține
-Start apăsat și mergi
+Z apăsat și mergi
 înainte și înapoi în fața
 lui.
 
@@ -60,12 +61,12 @@ cam la fel: nu le lăsa
 să te atingă!
 
 Ca să salvezi sau să încarci
-un joc, apasă Z și alege
+un joc, apasă Start și alege
 "Opțiuni joc". Salvările
 rămân pe cartuș.
 
-Apasă Z de câteva ori ca să
-sari peste o secvență.
+Apasă Start de câteva ori ca
+să sari peste o secvență.
 
     Arcadia contează
         pe TINE!

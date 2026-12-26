@@ -98,9 +98,39 @@ void game_next_modal(void)
     }
 }
 
+// With no keyboard (the N64): A (jump) chooses and B (throw) goes back in every
+// window, as the keys that window understands. Names are typed with the
+// platform's letter picker (Platform_GetChar).
+static uint32_t controller_keys(uint32_t pressed)
+{
+    bool a = (pressed & PW_BTN_JUMP) != 0;
+    bool back = (pressed & (PW_BTN_FIRE | PW_BTN_ESCAPE)) != 0;
+
+    game.swallow |= game.buttons & (PW_BTN_JUMP | PW_BTN_FIRE);
+    switch (game.modal) {
+    case MODAL_YESNO:                                         // Enter would mean No
+        if (a) return PW_BTN_YES;
+        return back ? PW_BTN_NO : pressed;
+    case MODAL_BUBBLE:
+        if (a || back) game.buttons |= PW_BTN_ENTER;
+        return pressed;
+    case MODAL_TEXTWIN:
+        return a || back ? PW_BTN_ENTER : pressed;
+    case MODAL_MENU:
+    case MODAL_CHEAT:
+        if (a) return PW_BTN_ENTER;
+        return back ? PW_BTN_ESCAPE : pressed;
+    default:                                                  // any key, or typing
+        return pressed;
+    }
+}
+
 // one 120 Hz tick while a modal is up
 void game_modal_tick(uint32_t pressed)
 {
+    if (!Platform_HasKeyboard()) {
+        pressed = controller_keys(pressed);
+    }
     switch (game.modal) {
     case MODAL_MSGBOX:
         if (game.modal_phase < PW_MSGBOX_STEPS - 1) {            // grows, delay(1) a step

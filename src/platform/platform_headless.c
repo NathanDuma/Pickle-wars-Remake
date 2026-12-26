@@ -47,6 +47,9 @@ void Platform_MusicSong(const char *name, int seq)
     (void)seq;
 }
 
+void Platform_MusicVolume(int percent) { (void)percent; }
+void Platform_StretchScreen(bool on) { (void)on; }
+
 bool Platform_HasKeyboard(void)
 {
     return !s_no_keyboard;

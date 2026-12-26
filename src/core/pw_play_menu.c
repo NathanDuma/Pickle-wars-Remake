@@ -59,6 +59,15 @@ static void apply_sound_mode(int mode)
     pw_music_enable(mode == 2);
 }
 
+void game_apply_volumes(void)
+{
+    apply_sound_mode(game.sound_mode);
+    Platform_AudioLock(true);
+    pw_audio_set_volume(game.sfx_volume * 100 / GAME_VOLUME_MAX);
+    Platform_AudioLock(false);
+    Platform_MusicVolume(game.music_volume * 100 / GAME_VOLUME_MAX);
+}
+
 // ----------------------------------------------------------- text helpers
 // load an asset as lines into game.help (shared buffer for every long text)
 static int load_lines(const char *a, const char *b, int first, int max)
@@ -161,17 +170,21 @@ void game_open_menu_id(int ask)
         "Play game      ", "Instructions", "Ordering", "Game options", "Demo",
         "Story", "High scores", "About", "Read mail", "Quit"
     };
-    static const char *const k_opts[8] = {
+    static const char *const k_opts[10] = {
         "Back to game", "Save game", "Restore game", "Difficulty",
         "Keyboard redefine", "Joystick", "Music & sound",
-        "Language"                                  // ours
+        "Language", "Christmas mode", "Screen size" // ours
     };
     static const char *const k_lang[2] = { "English", "Romanian" };
     static const char *const k_continue[2] = { "Continue last game", "New game" };
     static const char *const k_diff[3] = { "Easy", "Medium", "Hard" };
-    static const char *const k_sound[4] = {
-        "Sound & music on", "Music off", "All sound off", "Choose new soundcard"
+    static const char *const k_sound[6] = {
+        "Sound & music on", "Music off", "All sound off", "Choose new soundcard",
+        "Music volume", "Effects volume"            // ours
     };
+    static const char *const k_volume[GAME_VOLUME_MAX + 1] = { "100%", "75%", "50%", "25%", "0%" };
+    static const char *const k_screen[2] = { "Original", "Fill the screen" };
+    static const char *const k_festive[3] = { "By the date", "On", "Off" };
     static const char *rows[10];
     int i;
 
@@ -186,7 +199,8 @@ void game_open_menu_id(int ask)
         set_menu_except("   MAIN MENU", rows, 10, 1u << 9);              // Quit
         break;
     case ASK_OPTIONS:
-        set_menu_except("  OPTIONS", k_opts, 8, (1u << 4) | (1u << 5));  // keyboard, joystick
+        set_menu_except("  OPTIONS", k_opts, Platform_HasKeyboard() ? 8 : 10,
+                        (1u << 4) | (1u << 5));     // keyboard, joystick; the last two only here
         break;
     case ASK_CONTINUE:
         set_menu("  PLAY GAME", k_continue, 2);
@@ -200,7 +214,23 @@ void game_open_menu_id(int ask)
         game.menu.sel = game.difficulty;
         break;
     case ASK_SOUND:
-        set_menu_except("Sound & Music", k_sound, 4, 1u << 3);           // sound card
+        set_menu_except("Sound & Music", k_sound, 6, 1u << 3);           // sound card
+        break;
+    case ASK_MUSIC_VOLUME:
+        set_menu("MUSIC VOLUME", k_volume, GAME_VOLUME_MAX + 1);
+        game.menu.sel = GAME_VOLUME_MAX - game.music_volume;
+        break;
+    case ASK_SFX_VOLUME:
+        set_menu("EFFECTS VOLUME", k_volume, GAME_VOLUME_MAX + 1);
+        game.menu.sel = GAME_VOLUME_MAX - game.sfx_volume;
+        break;
+    case ASK_SCREEN:
+        set_menu("SCREEN SIZE", k_screen, 2);
+        game.menu.sel = game.stretch ? 1 : 0;
+        break;
+    case ASK_FESTIVE:
+        set_menu("CHRISTMAS MODE", k_festive, 3);
+        game.menu.sel = pw_festive_mode();
         break;
     case ASK_SAVE:                                  // slots 1..9
         for (i = 1; i < 10; i++) {
@@ -260,7 +290,11 @@ void game_menu_done(int r)
         if (r == 0) apply_sound_mode(2);
         else if (r == 1) apply_sound_mode(1);
         else if (r == 2) apply_sound_mode(0);
-        else if (r == 3) {
+        if (r >= 0 && r <= 2) game_save_config();
+        if (r == 4 || r == 5) {                     // ours: the volumes
+            game_from_menu(ASK_SOUND);
+            game_open_menu_id(r == 4 ? ASK_MUSIC_VOLUME : ASK_SFX_VOLUME);
+        } else if (r == 3) {
             for (i = 0; i < 5; i++) game.textwin_lines[i] = k_soundcard[i];
             game.textwin_src = game.textwin_lines;
             pw_ui_textwin_layout(&game.textwin, &game.world.font, game.textwin_lines, 5, -1, -1);
@@ -272,6 +306,7 @@ void game_menu_done(int r)
         break;
     case ASK_MAIN:
         switch (r) {
+        case -1:                                    // Esc: as Play game
         case 0: {
             // With no keyboard (the N64) there is no Quit, which is when the
             // original writes "Last game played"; the game saves it at every
@@ -285,9 +320,6 @@ void game_menu_done(int r)
             game.played = true;                     // back to the game
             break;
         }
-        case -1:
-            game.played = true;                     // back to the game
-            break;
         case 1:                                     // Instructions
             game_from_menu(ASK_MAIN);
             game_open_help();
@@ -377,8 +409,44 @@ void game_menu_done(int r)
             game_from_menu(ASK_OPTIONS);
             game_open_menu_id(ASK_LANGUAGE);
             break;
+        case 8:                                     // ours: Christmas mode
+            game_from_menu(ASK_OPTIONS);
+            game_open_menu_id(ASK_FESTIVE);
+            break;
+        case 9:                                     // ours: Screen size
+            game_from_menu(ASK_OPTIONS);
+            game_open_menu_id(ASK_SCREEN);
+            break;
         default:                                    // Back / Esc
             break;
+        }
+        break;
+    case ASK_MUSIC_VOLUME:
+    case ASK_SFX_VOLUME:
+        if (r >= 0) {
+            if (game.ask == ASK_MUSIC_VOLUME) game.music_volume = GAME_VOLUME_MAX - r;
+            else game.sfx_volume = GAME_VOLUME_MAX - r;
+            game_apply_volumes();
+            game_save_config();
+            if (game.ask == ASK_SFX_VOLUME) game_play_sfx(PW_SFX_JUMP);   // to hear it
+        }
+        break;
+    case ASK_SCREEN:
+        if (r >= 0) {
+            game.stretch = r == 1;
+            Platform_StretchScreen(game.stretch);
+            game_save_config();
+        }
+        break;
+    case ASK_FESTIVE:
+        if (r >= 0) {
+            pw_festive_set_mode(r);
+            game_save_config();
+            if (game.played) {
+                show_note("Changes at the next level");
+            } else {
+                game_start_level(game.level);           // the level behind the menu
+            }
         }
         break;
     case ASK_LANGUAGE:

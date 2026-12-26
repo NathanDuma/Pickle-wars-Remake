@@ -83,16 +83,21 @@ int Platform_TicksDue(void)
 // in the 2 KB of texture memory a palette leaves free.
 enum {
     BAND_ROWS = 2048 / N64_SCREEN_W,                     // 6
-    BANDS     = (N64_GAME_H + BAND_ROWS - 1) / BAND_ROWS, // 34
+    BANDS     = N64_GAME_H / 5,                          // 40, stretched (34 if not)
 };
-static Gfx s_glist[40 + BANDS * 12];
+static Gfx s_glist[60 + BANDS * 16];        // a band: load 7, two rectangles 3 each
 static uint16_t s_lut[256] __attribute__((aligned(8)));
 
-static uint32_t s_crash[5];      // thread, pc, ra, badvaddr, cause of the last fault
+static uint32_t s_crash[7];      // thread, pc, ra, badvaddr, cause, sp, fpcsr of the last fault
 static uint32_t s_crashes;       // faults so far
 static bool s_can_draw;      // no graphics task pending: this frame may draw
 static bool s_drew;          // a new picture went out this refresh
 static void status_line(uint16_t *fb);
+
+static bool s_stretch;            // fill the screen (the player's choice)
+static int s_bars_dirty;          // buffers whose bars still hold a stretched picture
+
+void Platform_StretchScreen(bool on) { s_stretch = on; }
 
 void Platform_Present(const uint8_t *fb, const uint8_t *palette)
 {
@@ -107,8 +112,19 @@ void Platform_Present(const uint8_t *fb, const uint8_t *palette)
     if (s_crashes > 0 || ((uintptr_t)fb & 7) != 0) {
         // on the CPU: after a crash (the crash box goes over the game), or for
         // a picture the RDP can't read (its address must be a multiple of 8)
+        n64_clear(nuGfxCfb_ptr);                // the bars, if it was stretched
         n64_blit(fb, s_lut, nuGfxCfb_ptr);
     } else {
+        // stretched: 5 rows of the game become 6 on screen (200 -> 240), the
+        // fifth drawn twice. The speed meter needs the bars, so not with it on
+        bool stretch = s_stretch && !s_meter_on;
+        int band = stretch ? 5 : BAND_ROWS;
+        if (stretch) {
+            s_bars_dirty = (int)nuGfxCfbNum;
+        } else if (s_bars_dirty > 0) {          // each buffer's bars black again
+            s_bars_dirty--;
+            n64_clear(nuGfxCfb_ptr);
+        }
         osWritebackDCache((void *)fb, N64_SCREEN_W * N64_GAME_H);
         osWritebackDCache(s_lut, sizeof(s_lut));
         gDPPipeSync(g++);
@@ -124,16 +140,21 @@ void Platform_Present(const uint8_t *fb, const uint8_t *palette)
         gDPSetAlphaCompare(g++, G_AC_NONE);
         gDPSetTextureLUT(g++, G_TT_RGBA16);
         gDPLoadTLUT_pal256(g++, s_lut);
-        for (int y = 0; y < N64_GAME_H; y += BAND_ROWS) {
-            int rows = N64_GAME_H - y < BAND_ROWS ? N64_GAME_H - y : BAND_ROWS;
+        for (int y = 0; y < N64_GAME_H; y += band) {
+            int rows = N64_GAME_H - y < band ? N64_GAME_H - y : band;
+            int top = stretch ? y / 5 * 6 : N64_TOP + y;
             gDPLoadTextureTile(g++, fb, G_IM_FMT_CI, G_IM_SIZ_8b, N64_SCREEN_W, N64_GAME_H,
                                0, y, N64_SCREEN_W - 1, y + rows - 1, 0,
                                G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMIRROR | G_TX_CLAMP,
                                G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
             // copy mode: the corners are inclusive and s steps 4 texels a clock
-            gSPTextureRectangle(g++, 0 << 2, (N64_TOP + y) << 2,
-                                (N64_SCREEN_W - 1) << 2, (N64_TOP + y + rows - 1) << 2,
+            gSPTextureRectangle(g++, 0 << 2, top << 2,
+                                (N64_SCREEN_W - 1) << 2, (top + rows - 1) << 2,
                                 G_TX_RENDERTILE, 0 << 5, y << 5, 4 << 10, 1 << 10);
+            if (stretch) {
+                gSPTextureRectangle(g++, 0 << 2, (top + 5) << 2, (N64_SCREEN_W - 1) << 2, (top + 5) << 2,
+                                    G_TX_RENDERTILE, 0 << 5, (y + 4) << 5, 4 << 10, 1 << 10);
+            }
         }
     }
     status_line(nuGfxCfb_ptr);
@@ -195,7 +216,7 @@ int Platform_GetChar(void)
         bool fresh = s_frame - s_picker_frame > 2;
         s_picker_frame = s_frame;
         if (fresh) {
-            // a new name: the button that opened it (Start) doesn't count
+            // a new name: the button that opened it (A) doesn't count
             n64_picker_reset(&s_picker);
             return 0;
         }
@@ -249,7 +270,7 @@ static uint32_t s_midi_count;   // the game's MIDI messages (not used; for the s
 // player ignores "play" on a sound that hasn't stopped yet).
 enum {
     SAMPLE_COPIES   = 2,
-    SAMPLE_VOLUME   = 0x6000,   // of 0x7FFF
+    SAMPLE_VOLUME   = 0x7FFF,   // at 100%, the loudest there is
     SAMPLE_PRIORITY = 100,      // above the music's notes (they use 0..127; default 5)
 };
 static ALEnvelope  s_sample_env[PW_SAMPLE_BANKS][PW_SAMPLE_IDS];
@@ -314,6 +335,13 @@ static void audio_open(void)
     // through the NULL it got for "no free update")
     nuAuSynConfig.maxUpdates = 256;
     nuAuMgrInit((void *)NU_AU_HEAP_ADDR, NU_AU_HEAP_SIZE, &nuAuSynConfig);
+    // nuAuMgrInit has started the audio thread, which runs before this one at
+    // every refresh. Hold it until everything below is ready: alSndpNew gives
+    // the synthesizer the sound player before queueing its first event, and a
+    // refresh in between made the audio thread play a sound that isn't there
+    // (a crash at address 0x1C in _sndpVoiceHandler). By now the thread is
+    // waiting for its first refresh, so it is safe to stop.
+    osStopThread(&nuAuMgrThread);
     nuAuSeqPlayerInit(&nuAuSeqpConfig, SONG_BUFFER, NU_AU_SEQ_PLAYER0);
     nuAuSeqPlayerInit(&nuAuSeqpConfig, SILENCE_BUFFER, NU_AU_SEQ_PLAYER1);
     nuAuSndpConfig.maxSounds = PW_SAMPLE_COUNT * SAMPLE_COPIES;
@@ -327,6 +355,7 @@ static void audio_open(void)
     nuAuSeqPlayerSeqSet(pw_songs_start);
     nuAuSeqPlayerSetNo(1, PW_SONG_SILENCE);
     samples_open();
+    osStartThread(&nuAuMgrThread);
     s_audio = true;
 }
 
@@ -351,13 +380,15 @@ void Platform_MusicSong(const char *name, int seq)
     s_song_pending = song >= 0;
 }
 
+static int s_effects_volume = -1;       // the speaker channel's, in percent; -1 not set
+
 static void effects_start(void)
 {
     ALCSPlayer *p = &nuAuSeqPlayer[1].player;
     nuAuSeqPlayerPlay(1);
     // General MIDI 81, "Lead 1 (square)", for the PC speaker tones
     alCSPSendMidi(p, 0, 0xC0 | EFFECT_CHANNEL, 80, 0);
-    alCSPSendMidi(p, 0, 0xB0 | EFFECT_CHANNEL, 7, 100);
+    s_effects_volume = -1;      // speaker_tick sets it
     s_silence_frame = s_frame;
 }
 
@@ -380,6 +411,13 @@ static void audio_frame(void)
     }
     if (nuAuSeqPlayerGetState(1) == AL_STOPPED && s_frame - s_silence_frame > 30) {
         effects_start();
+    }
+}
+
+void Platform_MusicVolume(int percent)
+{
+    if (s_audio) {
+        nuAuSeqPlayerSetVol(0, (s16)(0x7FFF * percent / 100));
     }
 }
 
@@ -414,6 +452,7 @@ static void sample_tick(void)
         return;
     }
     alSndpSetSound(&nuAuSndPlayer, id);
+    alSndpSetVol(&nuAuSndPlayer, (s16)(SAMPLE_VOLUME * pw_audio_volume() / 100));
     alSndpPlay(&nuAuSndPlayer);
     s_sample_playing = id;
 }
@@ -432,6 +471,10 @@ static void speaker_tick(void)
         (on && note == s_speaker_note && bend == s_speaker_bend)) {
         return;
     }
+    if (s_effects_volume != pw_audio_volume()) {
+        s_effects_volume = pw_audio_volume();
+        alCSPSendMidi(p, 0, 0xB0 | EFFECT_CHANNEL, 7, (u8)(127 * s_effects_volume / 100));
+    }
     if (s_speaker_note >= 0 && (!on || note != s_speaker_note)) {
         alCSPSendMidi(p, 0, 0x80 | EFFECT_CHANNEL, (u8)s_speaker_note, 0);
         s_speaker_note = -1;
@@ -448,23 +491,57 @@ static void speaker_tick(void)
     }
 }
 
-// ---- saves: the 16 Kbit EEPROM ---------------------------------------------
+// ---- saves: the cartridge's SRAM -------------------------------------------
 
-static uint8_t s_image[SAVE_IMAGE_BYTES] __attribute__((aligned(8)));
-static bool s_eeprom;         // a 16 Kbit EEPROM is there
+// The save image (save_image.h) at the start of the 256 Kbit SRAM. It was in
+// the EEPROM first, but an EverDrive 64 doesn't offer its clock to a game with
+// EEPROM saves: both answer on the same serial line.
 
-static void eeprom_open(void)
+static uint8_t s_image[SAVE_IMAGE_BYTES] __attribute__((aligned(16)));   // whole cache lines: DMA
+static uint8_t s_image_check[SAVE_IMAGE_BYTES] __attribute__((aligned(16)));
+static bool s_sram;           // the SRAM is there
+static OSPiHandle s_sram_handle;
+
+// offset, dram and len must be multiples of 8
+static void sram_dma(s32 direction, uint32_t offset, void *dram, uint32_t len)
 {
-    nuEepromMgrInit();
-    s_eeprom = nuEepromCheck() == EEPROM_TYPE_16K;
-    if (!s_eeprom) {
-        save_image_blank(s_image);          // saves only last until switched off
+    OSIoMesg io;
+    OSMesgQueue queue;
+    OSMesg msg;
+    osCreateMesgQueue(&queue, &msg, 1);
+    if (direction == OS_WRITE) osWritebackDCache(dram, (s32)len);
+    else osInvalDCache(dram, (s32)len);
+    io.hdr.pri = OS_MESG_PRI_NORMAL;
+    io.hdr.retQueue = &queue;
+    io.dramAddr = dram;
+    io.devAddr = offset;
+    io.size = len;
+    osEPiStartDma(&s_sram_handle, &io, direction);
+    osRecvMesg(&queue, NULL, OS_MESG_BLOCK);
+}
+
+static void sram_open(void)
+{
+    // the cartridge's second address space, with the SRAM timing of the N64 manual
+    s_sram_handle.type = DEVICE_TYPE_SRAM;
+    s_sram_handle.baseAddress = PHYS_TO_K1(PI_DOM2_ADDR2);
+    s_sram_handle.latency = 5;
+    s_sram_handle.pulse = 12;
+    s_sram_handle.pageSize = 13;
+    s_sram_handle.relDuration = 2;
+    s_sram_handle.domain = PI_DOMAIN2;
+    osEPiLinkHandle(&s_sram_handle);
+
+    sram_dma(OS_READ, 0, s_image, SAVE_IMAGE_BYTES);
+    if (save_image_check(s_image)) {
+        s_sram = true;
         return;
     }
-    nuEepromRead(0, s_image, SAVE_IMAGE_BYTES);
-    if (!save_image_check(s_image)) {
-        nuEepromWrite(0, s_image, SAVE_IMAGE_BYTES);     // a new or damaged EEPROM
-    }
+    // new or damaged (the check has made the image blank): write it, and see
+    // that it stays. Without SRAM, saves only last until switched off
+    sram_dma(OS_WRITE, 0, s_image, SAVE_IMAGE_BYTES);
+    sram_dma(OS_READ, 0, s_image_check, SAVE_IMAGE_BYTES);
+    s_sram = memcmp(s_image, s_image_check, SAVE_IMAGE_BYTES) == 0;
 }
 
 bool Platform_FileWrite(const char *name, const void *buf, uint32_t len)
@@ -473,10 +550,10 @@ bool Platform_FileWrite(const char *name, const void *buf, uint32_t len)
     if (!save_image_write(s_image, name, buf, len, &first, &count)) {
         return false;
     }
-    if (s_eeprom) {
-        nuEepromWrite((u8)first, s_image + first * SAVE_IMAGE_BLOCK,
-                      (u16)(count * SAVE_IMAGE_BLOCK));
-        nuEepromWrite(0, s_image, 16);      // the header (checksum) last
+    if (s_sram) {
+        sram_dma(OS_WRITE, (uint32_t)first * SAVE_IMAGE_BLOCK, s_image + first * SAVE_IMAGE_BLOCK,
+                 (uint32_t)count * SAVE_IMAGE_BLOCK);
+        sram_dma(OS_WRITE, 0, s_image, 16);     // the header (checksum) last
     }
     return true;
 }
@@ -488,8 +565,59 @@ uint32_t Platform_FileRead(const char *name, void *buf, uint32_t max_len)
 
 // ---- date and randomness ---------------------------------------------------
 
+// ---- the clock in the cartridge (an EverDrive 64 with RTC) -----------------
+
+// The clock answers on the serial line shared with the
+// controllers, so it is read once at start, by a callback in NuSystem's serial
+// thread. The EverDrive offers it when the ROM header asks (rom_header.s).
+extern s32 __osSiRawStartDma(s32 direction, void *dram);
+extern void __osSiGetAccess(void);
+extern void __osSiRelAccess(void);
+extern u8 __osContLastCmd;
+
+enum { RTC_MAJOR = 0x0700, RTC_READ_MSG = RTC_MAJOR | 1 };
+
+static uint8_t s_pif[64] __attribute__((aligned(16)));   // whole cache lines: DMA
+static uint8_t s_rtc[9];      // the date block and the clock's status
+static bool s_rtc_ok;         // the clock answered
+static int s_month;           // 1..12, 0 not known
+
+static s32 rtc_read(NUSiCommonMesg *mesg)
+{
+    (void)mesg;
+    // skip 4 controllers; send 2 bytes (read block, block 2: the date), get 9
+    static const uint8_t k_ask[8] = { 0, 0, 0, 0, 2, 9, 0x07, 2 };
+    memset(s_pif, 0, sizeof(s_pif));
+    memcpy(s_pif, k_ask, sizeof(k_ask));
+    memset(s_pif + 8, 0xFF, 9);
+    s_pif[17] = 0xFE;                       // end of commands
+    s_pif[63] = 1;                          // run them
+    __osSiGetAccess();
+    __osContLastCmd = 0xFE;                 // the next controller read sets up its own
+    __osSiRawStartDma(OS_WRITE, s_pif);
+    osRecvMesg(&nuSiMesgQ, NULL, OS_MESG_BLOCK);
+    __osSiRawStartDma(OS_READ, s_pif);
+    osRecvMesg(&nuSiMesgQ, NULL, OS_MESG_BLOCK);
+    __osSiRelAccess();
+    s_rtc_ok = (s_pif[5] & 0xC0) == 0;      // error bits: nothing there
+    memcpy(s_rtc, s_pif + 8, sizeof(s_rtc));
+    return 0;
+}
+
+static void rtc_open(void)
+{
+    static s32 (*funcs[])(NUSiCommonMesg *) = { NULL, rtc_read, NULL };   // NuSystem counts up to the NULL
+    static NUCallBackList list = { NULL, funcs, RTC_MAJOR, 2 };
+    nuSiCallBackAdd(&list);
+    for (int tries = 0; tries < 3 && s_month == 0; tries++) {
+        nuSiSendMesg(RTC_READ_MSG, NULL);
+        if (s_rtc_ok) s_month = n64_rtc_month(s_rtc);
+    }
+    nuSiCallBackRemove(&list);
+}
+
 bool Platform_HasKeyboard(void) { return false; }
-int Platform_GetMonth(void) { return 0; }
+int Platform_GetMonth(void) { return s_month; }
 uint32_t Platform_Seed(void) { return osGetCount(); }
 
 // ---- crash screen ----------------------------------------------------------
@@ -549,6 +677,8 @@ static void fault_main(void *arg)
         s_crash[2] = (uint32_t)t->context.ra;
         s_crash[3] = t->context.badvaddr;
         s_crash[4] = t->context.cause;
+        s_crash[5] = (uint32_t)t->context.sp;
+        s_crash[6] = t->context.fpcsr;
         s_crashes++;
         char line[40];
         for (int b = 0; b < NU_GFX_FRAMEBUFFER_NUM; b++) {          // every frame buffer
@@ -562,6 +692,7 @@ static void fault_main(void *arg)
             crash_hex(line, "BADV", t->context.badvaddr);          crash_text(fb, 24, 112, line);
             crash_hex(line, "CAUSE", t->context.cause);            crash_text(fb, 24, 128, line);
             crash_hex(line, "FRAME", s_frame);                      crash_text(fb, 24, 144, line);
+            crash_hex(line, "FPCSR", t->context.fpcsr);             crash_text(fb, 24, 160, line);
         }
         osWritebackDCacheAll();
     }
@@ -601,8 +732,8 @@ static void status_line(uint16_t *fb)
         line[len] = '\0';
     }
     if (s_crashes > 0) {        // a thread crashed: where, in a box over the game
-        char e[24], f[24], g[24], h[24];
-        for (int y = 96; y < 150; y++) {
+        char e[24], f[24], g[24], h[24], i[24], j[24];
+        for (int y = 96; y < 164; y++) {
             for (int x = 16; x < 304; x++) {
                 fb[y * N64_SCREEN_W + x] = 0x0001 | (10 << 1);    // dark blue
             }
@@ -616,10 +747,23 @@ static void status_line(uint16_t *fb)
         crash_text(fb, 160, 112, f);
         crash_text(fb, 24, 126, g);
         crash_text(fb, 160, 126, h);
+        crash_hex(i, "SP", s_crash[5]);
+        crash_hex(j, "FC", s_crash[6]);
+        crash_text(fb, 24, 140, i);
+        crash_text(fb, 160, 140, j);
     }
     memset(fb + 222 * N64_SCREEN_W, 0, 14 * N64_SCREEN_W * 2);   // the bars aren't cleared each frame
+    memset(fb + 6 * N64_SCREEN_W, 0, 12 * N64_SCREEN_W * 2);
     if (s_meter_on) {
         crash_text(fb, 8, 224, line);
+        // the cartridge's clock as read at start: day, month, year; status
+        if (s_rtc_ok) {
+            crash_hex(line, "CLOCK", (uint32_t)s_rtc[3] << 24 | (uint32_t)s_rtc[5] << 16 |
+                                     (uint32_t)s_rtc[6] << 8 | s_rtc[8]);
+        } else {
+            strcpy(line, "NO CLOCK");
+        }
+        crash_text(fb, 24, 7, line);
     }
 }
 
@@ -683,7 +827,8 @@ void mainproc(void)
     nuGfxInit();
     nuContInit();
     audio_open();
-    eeprom_open();
+    sram_open();
+    rtc_open();
     pw_audio_external_samples(true);
     if (!pak_rom_open(rom_read, (uint32_t)(pw_pak_end - pw_pak_start)) || !pw_game_init()) {
         for (;;) {}                          // no game data: nothing to show

@@ -57,8 +57,8 @@ uint32_t n64_buttons(uint16_t buttons, int stick_x, int stick_y)
     if ((buttons & N64_DDOWN) || stick_y < -N64_STICK_DEAD)  b |= PW_BTN_DOWN;
     if (buttons & N64_A)      b |= PW_BTN_JUMP;
     if (buttons & N64_B)      b |= PW_BTN_FIRE;
-    if (buttons & N64_START)  b |= PW_BTN_ENTER;
-    if (buttons & N64_Z)      b |= PW_BTN_ESCAPE;
+    if (buttons & N64_START)  b |= PW_BTN_ESCAPE;
+    if (buttons & N64_Z)      b |= PW_BTN_ENTER;
     if (buttons & N64_CUP)    b |= PW_BTN_LOOK_UP;
     if (buttons & N64_CDOWN)  b |= PW_BTN_LOOK_DOWN;
     if (buttons & N64_R)      b |= PW_BTN_YES;
@@ -146,10 +146,10 @@ void n64_picker_press(n64_picker *p, uint16_t pressed)
         put(p, 8);
         p->editing = false;
     }
-    if (pressed & N64_START) {
+    if (pressed & (N64_A | N64_START)) {
         put(p, 13);
         p->editing = false;
-    } else if (pressed & N64_Z) {
+    } else if (pressed & N64_B) {
         put(p, 27);
         p->editing = false;
     }
@@ -173,4 +173,21 @@ int n64_ticks_due(uint32_t *accum, uint32_t refresh_millihz)
     int n = (int)(*accum / refresh_millihz);
     *accum %= refresh_millihz;
     return n;
+}
+
+// ---- the cartridge's clock --------------------------------------------------
+
+static int bcd(uint8_t v)
+{
+    return (v >> 4) > 9 || (v & 15) > 9 ? 100 : (v >> 4) * 10 + (v & 15);
+}
+
+int n64_rtc_month(const uint8_t block[8])
+{
+    int day = bcd(block[3]), month = bcd(block[5]);
+    if (bcd(block[0]) > 59 || bcd(block[1]) > 59 || bcd(block[2] & 0x7F) > 23 ||
+        day < 1 || day > 31 || month < 1 || month > 12 || bcd(block[6]) > 99) {
+        return 0;
+    }
+    return month;
 }

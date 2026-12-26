@@ -24,7 +24,7 @@ If PowerShell refuses to run scripts, use `run.bat`, or `powershell -ExecutionPo
 arrows move, Ctrl or Up jump, Alt or Space throw vegetables, PgUp/PgDn look, Enter for doors/warps/the exit,
 **F1** or **H** help, **S** sound menu, **+ / -** game speed, **Esc** main menu, **Q** quit (asks first).
 The HUD, message boxes, mail, speech bubbles, door and warp effects, sound effects (digitized + PC speaker) and
-the level music work. Music on Windows uses the built-in General MIDI synth.
+the level music work. Music plays through the GeneralUser GS SoundFont when `data\GeneralUser-GS.sf2` is there (it's free to share, but large, so it stays out of git: download it from https://schristiancollins.com/generaluser.php), otherwise through the Windows General MIDI synth; `pickle --midi` forces the Windows synth.
 The game starts with the original intro cinematics (Esc skips one; **hold Enter** to skip them all) and the main menu; the story cinematics play between levels.
 Save/restore and high scores work; files are kept in `%APPDATA%\Redwood\PickleWars\` (same format as the DOS files).
 The main menu "Demo" runs the original recorded demos and title cinematics of the episode you are in.
@@ -62,11 +62,15 @@ The N64 version uses the Modern SDK (libultra and NuSystem with a modern GCC) in
 
 The ROM needs no Expansion Pak.
 
-Controls on the N64: stick or D-pad to move, **A** jump, **B** throw, **Start** = Enter (menus, doors, messages), **Z** = the menu (Esc), **C-up/C-down** look up/down, **R** = Yes, **L** = No, **C-left** sound on/off, **C-right** help. To type a name: up/down change the letter, right adds a letter, left deletes, Start when done. Help (C-right, or Instructions in the menu) is a page of our own that names the controller's buttons (`assets/n64/N64HELP.txt`, and its Romanian version).
+Controls on the N64: stick or D-pad to move, **A** jump, **B** throw, **Z** = doors, switches and warps, **Start** = the menu, in menus **A** chooses and **B** goes back, **C-up/C-down** look up/down, **R** = Yes, **L** = No, **C-left** sound on/off, **C-right** help. To type a name: up/down change the letter, right adds a letter, left deletes, A when done. Help (C-right, or Instructions in the menu) is a page of our own that names the controller's buttons (`assets/n64/N64HELP.txt`, and its Romanian version).
 
-Saving on the N64: the game saves itself at the start of every level (as "Last game played", which the PC version writes when you quit). When there is such a save, Play game asks whether to continue it or start a new game. Save game / Restore game in Game options work as on the PC, with nine slots.
+Game options on the N64 also has **Christmas mode** (by the date, on, off), **Screen size** (the original with black bars, or stretched to fill the screen) and, under Music & sound (on the PC too), the music and effects volumes. They are saved in `CONFIG.PW1`.
 
-Cheats and extras on the N64: hold **L + R**, then press **Z** for the E+L+M cheat (20 carrots, 20 more vegetables, score back to 0), **C-down** for the A+R+C cheat (a level chooser: up/down pick the level, Start goes there, R finishes this level, Z closes it), or **C-up** to show or hide the speed meter (milliseconds spent per frame on game ticks, drawing and the picture, and missed frames). While L and R are both held no other button counts.
+The N64 saves to the cartridge's SRAM. An EverDrive 64 with an OS older than 3.x doesn't read the save type from the ROM: add the line `ED=3 (Pickle Wars)` to `ED64\save_db.txt` on the card. Those versions, as far as we can tell, don't give games the clock either: use the Christmas mode switch.
+
+Saving on the N64: the game saves itself at the start of every level after the first of a new game (as "Last game played", which the PC version writes when you quit). When there is such a save, Play game asks whether to continue it or start a new game. Save game / Restore game in Game options work as on the PC, with nine slots.
+
+Cheats and extras on the N64: hold **L + R**, then press **Z** for the E+L+M cheat (20 carrots, 20 more vegetables, score back to 0), **C-down** for the A+R+C cheat (a level chooser: up/down pick the level, A goes there, R finishes this level, B closes it), or **C-up** to show or hide the speed meter (milliseconds spent per frame on game ticks, drawing and the picture, and missed frames). While L and R are both held no other button counts.
 
 ## Our own assets (`assets/`)
 | Folder | What |

@@ -20,6 +20,8 @@ pw_game game = {
     .attract_ep = 1,
     .textwin_src = game.textwin_lines,
     .sound_mode = 2,
+    .music_volume = GAME_VOLUME_MAX,
+    .sfx_volume = GAME_VOLUME_MAX,
     .music_level = -1,
 };
 
@@ -31,6 +33,8 @@ bool pw_play_init(void)
     game.speed = DEFAULT_SPEED;
     pw_lang_init();
     game_load_config();
+    game_apply_volumes();
+    Platform_StretchScreen(game.stretch);
     pw_festive_init();
     pw_festive_new_game(Platform_Seed());
     game.ticks = 0;
@@ -86,6 +90,10 @@ void pw_play_tick(uint32_t buttons)
 
     game.total_ticks++;
     buttons |= game_extra_buttons();
+    // with a controller A and B also answer windows (game_modal_tick): the
+    // press that did must not go on to jump or throw
+    game.swallow &= buttons;
+    buttons &= ~game.swallow;
     game.buttons = buttons;
     pw_music_tick();
     if (buttons & (PW_BTN_DEBUG_PREV | PW_BTN_DEBUG_NEXT) || game.debug_prev) {

@@ -168,10 +168,27 @@ def tests():
         start + 'G' * 6 + dots(10) + 'C...y' + dots(30) + 'X..' * 6 + dots(60),
         start + 'E' + dots(40),
         start + 'D.E' + dots(40)])
+    # our settings with no keyboard: Christmas mode on (the level behind the menu
+    # changes), effects volume 50%, music volume 25%; then a new run, which
+    # must start with them; then Christmas mode off while playing (a note, and
+    # the change comes with the next level start), in Romanian
+    menu = dots(3) + 'X' + dots(4) + 'X' + dots(8)
+    t['no_keyboard_settings'] = (['--intro', '--no-keyboard'], [
+        menu + 'D.D.D.E..' + 'D.' * 6 + 'E..D.E' + dots(5)
+        + 'D.' * 4 + 'E..' + 'D.' * 4 + 'E..D.D.E' + dots(10) + 'D.D.D.E..D.D.D.E' + dots(5) + 'X..' + 'D.' * 7 + 'E..D.E..X..X..X..',
+        menu + 'E' + dots(20) + 'y' + dots(30) + 'X..D.D.D.E..' + 'D.' * 5 + 'E..D.E..'
+        + 'D.' * 6 + 'E..D.E' + dots(5) + 'X..' + 'D.' * 7 + 'E....X..X..X..X..' + 'C...y' + dots(60)])
+    # the controller's A (J) and B (F) in windows: the help page closed with B,
+    # the main menu to Game options and back with B twice (closing it), Restore
+    # with nothing saved, a menu left with A held (no jump), Try again? with A
+    t['no_keyboard_pad'] = (['--no-keyboard'], '@00..E....' + 'h..DD..F' + dots(10)
+                            + 'X..D.D.D.J..D.D.D.J..F..F..F' + 'F' * 20 + dots(20)
+                            + 'X..D.D.D.J..D.D.J..J..F..X..' + dots(10)
+                            + 'X..J' + 'J' * 30 + dots(10) + 'J' * 12 + dots(40))
     # the same tests with the saves in one 2 KB image, as on the N64 (EEPROM):
     # they must give exactly the same results as with files
     for base in ('save_restore', 'save_restore_2', 'config_restore', 'menu_options_6', 'menu_options_7', 'lang_romanian', 'keys',
-                 'no_keyboard_autosave'):
+                 'no_keyboard_autosave', 'no_keyboard_settings'):
         opts, script = t[base]
         t[EEPROM + base] = (opts + ['--eeprom'], script)
     return t

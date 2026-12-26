@@ -45,6 +45,7 @@
 0CDEDB57	ca să-i învingem pe răii Castraveți.
 0D66395F	              Zece minute mai târziu...
 0DAEEB40	e ascuns în labirintul subacvatic...
+0DC6B4AA	Oprit
 0DFBD30E	                   Și miroși îngrozitor!
 0E44AB4A	Ai grijă la șmecheriile
 0E70F663	aștepta...trebuie să fac rost de o navă
@@ -53,6 +54,7 @@
 0FA78F3C	                     Dave! Ai venit!
 0FBB859C	                 Dar Strategee e o stâncă pustie!
 0FD39C50	Trebuie să ne grăbim, Dave! Nu mai avem
+103629B3	Se schimbă la nivelul următor
 10460136	      depinde pe cine întrebi.
 107C4901	Își va primi Lordul Geric pizza?
 109BF729	să prindă viu unul dintre oamenii ăștia
@@ -172,6 +174,7 @@
 2CFCB0A1	Doar taie și feliază legume?
 2D8BDACB	        Nu vă amintiți, domnule? Extratereștrii
 2DD62E4D	               și să-i opresc pe Castraveți!
+2E4B30FE	MOD DE CRĂCIUN
 2E583F56	și SaladShooterele
 2EA25E5F	                          ca să nu mai zic norocos...
 2EAA0335	Armele Străvechi
@@ -220,6 +223,7 @@
 3A33E152	Sigur că da! Fă-mi loc, domnule!
 3A53DA75	Dar put îngrozitor!
 3A6B7729	    AM LOVIT O
+3A88833E	VOLUM MUZICĂ
 3AB0ECA0	      soluții la orice problemă, dacă
 3B097114	       Am tot încercat să conving guvernul
 3B669CA4	               Dar n-am 350 de credite!
@@ -278,6 +282,7 @@
 4C859EF1	                A da, sigur. Mi le amintesc.
 4C9A7E1A	Nu. Dacă a existat vreodată o asemenea
 4D15B1EB	                        cu extra brânză?
+4E0F38CD	Tot ecranul
 4E44A353	SaladShooter (R)
 4E715204	Numărul format...Școala de Scrimă
 4EA35AB0	Îți dau drumul!
@@ -356,6 +361,7 @@
 604299B9	      vă faceți timp să le căutați!
 60B93479	o victorie.
 60B9C6E6	                                           Vrei să pariezi?
+60E47DF0	Pornit
 616A6784	Automat
 61AF8838	Introduceți 350 de credite pentru
 61B55E0B	cum merg tunurile navei!
@@ -568,6 +574,7 @@
 98E5237B	                         Și nu uitați...
 99FE2A41	Lordului Geric despre unde e ascunsă.
 9A0900BB	                     Oricum, nu uita asta!
+9A29B959	VOLUM EFECTE
 9A39950A	Mulțumim că ați jucat Pickle Wars!
 9A73DB9B	Limba
 9AB89784	Dave pleacă spre Planeta Castraveților
@@ -585,6 +592,7 @@
 9D9ABBD4	          Eroii noștri rămân fără timp...
 9DA5B65C	                               Ai grijă la șmecheriile
 9E314BCC	Ce? De ce nu?
+9E94B6FE	Volum muzică
 9E9DD8A5	    preda săptămâna viitoare. Tu ce zici?
 9ED46CBF	                                Și salata mea ce se face?
 9EEE6B26	CUTIE POSTALA
@@ -601,6 +609,7 @@ A17B5DB9	Ei bine, am reușit.
 A276ABF0	Dave, dacă nu supraviețuim
 A2864D62	pe Castraveți sunt Armele Străvechi
 A2AB556F	  de sub control tot timpul și spațiul?
+A2FE7692	Originală
 A30234EC	ca s-o activezi.
 A32C1F73	                                    Am distrus Mașina
 A35E2CC1	Evadarea de pe
@@ -719,6 +728,7 @@ C0D70D0E	sosit și se pregătesc de atac!
 C0F8A29C	bumerangele-elastice pe ei!
 C11BA4D5	            Tu caută celelalte Arme
 C2DE83EF	Aha! Asta a fost ultima
+C32C1A62	MĂRIME ECRAN
 C33EF9F1	cucerit deja jumătate de Arcadia!
 C36A8E61	pe-aici...pe undeva. Nu-mi mai
 C40E60A8	Cine e?
@@ -769,6 +779,7 @@ CEF49A40	Arcadia...n-am auzit de ea.
 CF02A861	    Sunt Micul Zyg. Voiam să văd cum arată
 CF34900D	                         asta, vreau să știi--
 CF40A1DF	toate
+CF4DB742	Mărime ecran
 CF57B161	oamenilor acum?
 CFD79FB4	gândul să fiu sub apă...
 D01B17C8	Suntem în apropierea
@@ -905,6 +916,7 @@ F454F522	     Cred că Împăratul e pe cale
 F4D973BD	  și Castraveți bebeluși.
 F5214390	                  Ține-te, Dave! Te salvez eu!
 F53A18AD	Singurul mod de a ajunge la ea e
+F6075A3E	Mod de Crăciun
 F612F72B	Îi poate opri cineva pe Castraveți
 F61F9042	Dacă aș avea Mașina Apocalipsei, aș..aș...
 F68F9384	Introduceți 350 de credite---
@@ -933,6 +945,7 @@ FAF078D1	       Scăpând de flota Castraveților, Dave și
 FB0876AA	Mașina Apocalipsei în peste 3 MB de animații!
 FB318821	Avem două costume spațiale
 FB3C8886	Sunet și muzică
+FB9D8E91	După dată
 FBB2F47B	mașină, nu găsesc nicio urmă în arhiva
 FC858245	Poate i-am pierdut, dar
 FCC35AE3	un joc bun de-a războiul!
@@ -944,4 +957,5 @@ FE46878E	       Caut Armele Străvechi!
 FEBF818A	Gata!
 FF2FE3C0	          Oh! Nu m-am mai distrat așa
 FF44C843	de când mi-am murat fratele!
+FF5A0A99	Volum efecte
 FF72DE22	               Și tu cine ești?

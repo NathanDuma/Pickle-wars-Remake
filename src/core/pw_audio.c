@@ -13,6 +13,8 @@ enum {
     BANK_SOUNDS_MAX = 23,            // the original reads at most 23 bank entries
     SPEAKER_VOLUME  = 5000,
     SAMPLE_VOLUME   = 160,           // (sample - 128) * this
+    JUMP_SOUND      = 3,             // its recording is half as loud as the others...
+    JUMP_GAIN       = 2,             // ...so ours plays it louder (it peaks at 62 of 128)
 };
 
 #define PC_TIMER_HZ 1193182u         // the PC's programmable timer
@@ -32,6 +34,7 @@ static int      s_sample_start[PW_AUDIO_MAX_SFX];
 static int      s_sample_len[PW_AUDIO_MAX_SFX];   // 0: no sample for this sound
 static uint8_t  s_priority[PW_AUDIO_MAX_SFX];
 static bool     s_on = true;
+static int      s_volume = 100;                  // percent
 static bool     s_external;                      // the platform plays the samples (pw_audio_sample_step)
 
 // The digitized sound playing now.
@@ -187,6 +190,16 @@ bool pw_audio_enabled(void)
     return s_on;
 }
 
+void pw_audio_set_volume(int percent)
+{
+    s_volume = percent < 0 ? 0 : percent > 100 ? 100 : percent;
+}
+
+int pw_audio_volume(void)
+{
+    return s_volume;
+}
+
 void pw_audio_play(int id)
 {
     if (!s_on) {
@@ -269,6 +282,9 @@ static int digital_sample(int rate)
         return 0;
     }
     int v = ((int)s_samples[s_sample_start[s_sample_id] + i] - 128) * SAMPLE_VOLUME;
+    if (s_sample_id == JUMP_SOUND) {
+        v *= JUMP_GAIN;
+    }
     s_sample_pos += (uint32_t)((uint64_t)SAMPLE_RATE * 65536u / (uint32_t)rate);
     return v;
 }
@@ -276,7 +292,7 @@ static int digital_sample(int rate)
 void pw_audio_render(int16_t *out, int n, int rate)
 {
     for (int i = 0; i < n; i++) {
-        long v = (long)speaker_sample(rate) + digital_sample(rate);
+        long v = ((long)speaker_sample(rate) + digital_sample(rate)) * s_volume / 100;
         if (v > 32767) v = 32767;
         if (v < -32768) v = -32768;
         out[i] = (int16_t)v;

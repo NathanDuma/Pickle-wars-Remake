@@ -50,13 +50,14 @@ void n64_blit(const uint8_t *fb, const uint16_t lut[256], uint16_t *out);
 
 // The controller as the game's PW_BTN_* buttons:
 //   stick or D-pad: move (up also jumps, as in the original)
-//   A jump, B throw, Start = Enter (menus, doors, messages), Z = Esc (the menu)
+//   A jump, B throw, Start = Esc (the menu), Z = Enter (doors, switches, warps)
+//   In menus and messages A chooses and B goes back (the core: pw_play_modal.c)
 //   C-up / C-down look up / down, R = Yes, L = No, C-left = sound on/off,
 //   C-right = help
 // Hold L + R, then press:
 //   Z       the E+L+M cheat (20 carrots and 20 vegetables, score back to 0)
-//   C-down  the A+R+C cheat (a level chooser: up / down, Start go, R finish
-//           this level, Z close)
+//   C-down  the A+R+C cheat (a level chooser: up / down, A go, R finish
+//           this level, B close)
 //   C-up    the speed meter on / off (the platform's own; no game button)
 // While L and R are both held, no other button counts.
 uint32_t n64_buttons(uint16_t buttons, int stick_x, int stick_y);
@@ -68,7 +69,7 @@ bool n64_tone_to_midi(int divisor, int *note, int *bend);
 
 // Typing a name with the controller (the game asks Platform_GetChar for
 // keys): D-pad or stick up / down changes the last letter (or starts one),
-// right adds a letter, left deletes one, Start is Enter, Z is Esc. The name
+// right adds a letter, left deletes one, A or Start is Enter, B is Esc. The name
 // on screen shows the letter as it changes.
 typedef struct {
     int letter;          // index in the letter list of the last letter
@@ -89,5 +90,10 @@ int n64_picker_next(n64_picker *p);
 // so that at 60 Hz every refresh gets exactly 2 ticks: even motion, instead
 // of a 3-tick jump every 38 seconds.
 int n64_ticks_due(uint32_t *accum, uint32_t refresh_millihz);
+
+// The month (1..12) in a cartridge clock's date block: 8 packed-decimal bytes,
+// second, minute, hour + 0x80, day, weekday, month, year, century. 0 when it
+// isn't a sensible date (no clock, or one that was never set).
+int n64_rtc_month(const uint8_t block[8]);
 
 #endif // PW_N64_LOGIC_H

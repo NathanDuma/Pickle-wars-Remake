@@ -73,6 +73,10 @@ if ($Package) {
     Copy-Item "build\pickle.exe" "$dist\Pickle Wars.exe"
     Copy-Item "build\SDL2.dll" $dist
     Copy-Item "data\pw.pak" "$dist\data"
+    # the SoundFont for the music (falls back to the Windows MIDI synth without it)
+    foreach ($f in @("data\GeneralUser-GS.sf2", "data\GeneralUser-GS-LICENSE.txt")) {
+        if (Test-Path $f) { Copy-Item $f "$dist\data" }
+    }
     # any MSYS2 DLLs the exe or SDL2.dll use (system DLLs are left out)
     $bin = Split-Path (Get-Command gcc).Source
     foreach ($f in @("build\pickle.exe", "build\SDL2.dll")) {

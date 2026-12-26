@@ -22,6 +22,7 @@ import sys
 BANKS = ('PW1.MIS/PW1.', 'PW.MIS/PW.')   # bank 0: episode 1; bank 1: episodes 2 and 3
 FIRST_SPEAKER = 19                        # sounds 1..18 can be samples (pw_audio.c)
 NAME_LEN = 32
+JUMP_SOUND, JUMP_GAIN = 3, 2              # half as loud as the others: as in pw_audio.c
 
 
 def read_pak(path):
@@ -39,9 +40,9 @@ def read_pak(path):
     return assets
 
 
-def to_16bit(sample):
+def to_16bit(sample, gain):
     """8-bit unsigned to 16-bit signed big-endian, an even number of bytes."""
-    return b''.join(struct.pack('>h', (b - 128) * 256) for b in sample)
+    return b''.join(struct.pack('>h', max(-32768, min(32767, (b - 128) * 256 * gain))) for b in sample)
 
 
 def main():
@@ -61,7 +62,7 @@ def main():
             sample = assets.get('%sX%d' % (prefix, n))
             if not sample:
                 continue
-            data = to_16bit(sample)
+            data = to_16bit(sample, JUMP_GAIN if n == JUMP_SOUND else 1)
             sizes[bank][n] = len(data)
             if data in stored:       # the same recording in both banks: store it once
                 offsets[bank][n] = stored[data]

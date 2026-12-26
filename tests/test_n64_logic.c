@@ -115,8 +115,8 @@ int main(int argc, char **argv)
     expect(n64_buttons(0, 0, 0) == 0, "nothing pressed gives a button");
     expect(n64_buttons(N64_A, 0, 0) == PW_BTN_JUMP, "A is not jump");
     expect(n64_buttons(N64_B, 0, 0) == PW_BTN_FIRE, "B is not throw");
-    expect(n64_buttons(N64_START, 0, 0) == PW_BTN_ENTER, "Start is not Enter");
-    expect(n64_buttons(N64_Z, 0, 0) == PW_BTN_ESCAPE, "Z is not Esc");
+    expect(n64_buttons(N64_START, 0, 0) == PW_BTN_ESCAPE, "Start is not Esc (the menu)");
+    expect(n64_buttons(N64_Z, 0, 0) == PW_BTN_ENTER, "Z is not Enter (doors)");
     expect(n64_buttons(0, 80, 0) == PW_BTN_RIGHT && n64_buttons(0, -80, 0) == PW_BTN_LEFT,
            "the stick doesn't move left / right");
     expect(n64_buttons(0, 0, 80) == PW_BTN_UP && n64_buttons(0, 0, -80) == PW_BTN_DOWN,
@@ -180,6 +180,17 @@ int main(int argc, char **argv)
     }
     // A, B; then a new A, down to space, down to 9; a new A, deleted; Enter
     expect(strcmp(typed, "B9|") == 0, "the letter picker types the wrong name");
+
+    // ---- the cartridge's clock
+    static const uint8_t k_xmas[8] = { 0x59, 0x07, 0x80 + 0x21, 0x25, 5, 0x12, 0x26, 1 };
+    static const uint8_t k_july[8] = { 0x00, 0x00, 0x80, 0x01, 3, 0x07, 0x26, 1 };
+    static const uint8_t k_none[8] = { 0 };
+    static const uint8_t k_open[8] = { 255, 255, 255, 255, 255, 255, 255, 255 };
+    static const uint8_t k_hex[8]  = { 0x00, 0x00, 0x80, 0x01, 3, 0x0C, 0x26, 1 };
+    expect(n64_rtc_month(k_xmas) == 12, "25 December isn't month 12");
+    expect(n64_rtc_month(k_july) == 7, "1 July isn't month 7");
+    expect(n64_rtc_month(k_none) == 0 && n64_rtc_month(k_open) == 0 && n64_rtc_month(k_hex) == 0,
+           "a clock that isn't there gives a month");
 
     // ---- recorded sounds played by the platform (pw_audio_sample_step)
     int bank = -1;

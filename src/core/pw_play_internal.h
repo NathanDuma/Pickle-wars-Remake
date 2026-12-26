@@ -26,7 +26,9 @@ enum { MODAL_NONE, MODAL_MSGBOX, MODAL_BUBBLE, MODAL_TEXTWIN, MODAL_MENU, MODAL_
 // what a menu / yes-no box / input is for
 enum { ASK_QUIT, ASK_SOUND, ASK_MAIN, ASK_OPTIONS, ASK_DIFFICULTY, ASK_SAVE, ASK_RESTORE,
        ASK_SAVE_NAME, ASK_HIGH_NAME, ASK_TRY_AGAIN, ASK_JOYSTICK, ASK_LANGUAGE,
-       ASK_CONTINUE };   // ours: continue the autosave or start a new game (no keyboard)
+       ASK_CONTINUE,     // ours: continue the autosave or start a new game (no keyboard)
+       ASK_MUSIC_VOLUME, ASK_SFX_VOLUME, ASK_FESTIVE, ASK_SCREEN };   // ours
+#define GAME_VOLUME_MAX 4                 // volumes: 0 = off .. 4 = 100%
 enum { AFTER_MENU, AFTER_LEVEL, AFTER_STORY, AFTER_ATTRACT, AFTER_GAME_END, AFTER_TRY_AGAIN };
 #define CQ_WIPE (-2)                        // queue item: the level-end wipe
 
@@ -79,6 +81,8 @@ typedef struct {
     int help_n;
     const char *const *textwin_src;
     int sound_mode;  // 0 off, 1 sound, 2 sound + music
+    int music_volume, sfx_volume;   // ours: 0..GAME_VOLUME_MAX
+    bool stretch;               // ours: fill the N64's screen (Platform_StretchScreen)
     bool custom_keys;
     uint8_t keys[5];  // right, left, up, down, zap
     bool joystick;
@@ -90,6 +94,7 @@ typedef struct {
     int cheat_pick;       // A-R-C with no keyboard: the level chosen, 1..
     bool cheat_ready;     // ... and the cheat's buttons have been let go
     bool elm_held;
+    uint32_t swallow;           // controller: buttons used in a window, ignored until let go
     int modal;
     int modal_msg;
     int modal_phase;  // msgbox: 0..5 growing, 6 hold, 7 wait key, 8 settle
@@ -179,6 +184,7 @@ void game_load_scores(void);
 bool game_peek_save(int n, char *name);
 bool game_read_save(int n);
 void game_save_config(void);
+void game_apply_volumes(void);         // and the sound mode
 void game_store_score(const char *name);
 bool game_write_save(int n, const char *name);
 

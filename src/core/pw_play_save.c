@@ -3,7 +3,9 @@
 
 // CONFIG.PW1: uint16_t sound card, uint16_t custom keys, then if custom:
 // right, left, up, down, zap scan codes, then uint16_t joystick. Ours stores
-// the sound mode first.
+// the sound mode first, and uses three high bytes that are 0 in the original's
+// files: the first for the screen stretch, the joystick's for the Christmas setting (PW_FESTIVE_BY_DATE = 0), the
+// language's for the volumes (steps below the loudest: music, effects << 4).
 
 static void save_name(int n, char *out);
 
@@ -13,13 +15,14 @@ void game_save_config(void)
     int n = 0;
     int i;
 
-    b[n++] = (uint8_t)game.sound_mode; b[n++] = 0;
+    b[n++] = (uint8_t)game.sound_mode; b[n++] = (uint8_t)(game.stretch ? 1 : 0);
     b[n++] = (uint8_t)(game.custom_keys ? 1 : 0); b[n++] = 0;
     if (game.custom_keys) {
         for (i = 0; i < 5; i++) b[n++] = game.keys[i];
     }
-    b[n++] = (uint8_t)(game.joystick ? 1 : 0); b[n++] = 0;
-    b[n++] = (uint8_t)pw_lang_setting(); b[n++] = 0;          // ours: language
+    b[n++] = (uint8_t)(game.joystick ? 1 : 0); b[n++] = (uint8_t)pw_festive_mode();
+    b[n++] = (uint8_t)pw_lang_setting();                      // ours: language
+    b[n++] = (uint8_t)((GAME_VOLUME_MAX - game.music_volume) | (GAME_VOLUME_MAX - game.sfx_volume) << 4);
     Platform_FileWrite("CONFIG.PW1", b, (uint32_t)n);
 }
 
@@ -32,13 +35,22 @@ void game_load_config(void)
 
     if (len < 6) return;
     if (b[0] <= 2) game.sound_mode = b[0];
+    game.stretch = b[1] == 1;
     game.custom_keys = (bool)(b[2] != 0);
     if (game.custom_keys) {
         if (len < 11) { game.custom_keys = false; return; }
         for (i = 0; i < 5; i++) game.keys[i] = b[n++];
     }
     game.joystick = (bool)(b[n] != 0);
-    if (len >= (uint32_t)n + 4) pw_lang_set(b[n + 2]);           // ours: language
+    pw_festive_set_mode(b[n + 1]);
+    if (len >= (uint32_t)n + 4) {                                // ours: language, volumes
+        pw_lang_set(b[n + 2]);
+        int music = b[n + 3] & 15, sfx = b[n + 3] >> 4;
+        if (music <= GAME_VOLUME_MAX && sfx <= GAME_VOLUME_MAX) {
+            game.music_volume = GAME_VOLUME_MAX - music;
+            game.sfx_volume = GAME_VOLUME_MAX - sfx;
+        }
+    }
 }
 
 // ---------------------------------------------------------- saves

@@ -25,7 +25,13 @@ enum {
     PW_FESTIVE_SANTA = 2,          // the suit; never chosen at the moment
 };
 
-// Reads the month from the platform: festive in December and January.
+// The player's choice (stored in CONFIG.PW1); takes effect at pw_festive_init.
+enum { PW_FESTIVE_BY_DATE, PW_FESTIVE_ALWAYS, PW_FESTIVE_NEVER };
+void pw_festive_set_mode(int mode);
+int  pw_festive_mode(void);
+
+// Turns the festive version on or off for the next level loaded: by the
+// player's choice, or else by the platform's month (December and January).
 void pw_festive_init(void);
 bool pw_festive_active(void);
 

@@ -7,20 +7,21 @@ A or Up................Jump
 B..............SaladShooter
 C-up................Look up
 C-down............Look down
-Start............Open door,
+Z................Open door,
                flip switch,
              activate warp
-Z......................Menu
+Start..................Menu
 R / L..............Yes / No
 C-left................Sound
 C-right................Help
 
 In the menus, move with the
-D-pad and choose with Start.
+D-pad. A chooses, B goes
+back or closes the menu.
 To type a name: Up and Down
 change the letter, Right
 adds a letter, Left takes
-one away, Start is done.
+one away, A is done.
 
 Collect SaladShooters: they
 let you throw vegetables.
@@ -38,13 +39,13 @@ they steal your carrots!
 
 A red button starts a
 moving platform: stand at
-it and press Start. A
+it and press Z. A
 switch is on when it
 blinks red.
 
 Doors and warps open with
-Start. If one doesn't,
-hold Start down and walk
+Z. If one doesn't, hold
+Z down and walk
 back and forth in front
 of it.
 
@@ -58,11 +59,11 @@ same: don't let those
 touch you!
 
 To save or load a game,
-press Z and choose
+press Start and choose
 "Game options". Saves
 stay on the cartridge.
 
-Press Z a couple of times
+Press Start a few times
 to skip a cinematic.
 
     Arcadia is counting
