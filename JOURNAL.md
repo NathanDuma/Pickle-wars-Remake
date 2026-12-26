@@ -988,3 +988,10 @@ Ported as `pw_items.key_panel` + `draw_hud`. Headless test key `g` gives one key
 - The jump's recording is half as loud as the others: played at twice its level, on both platforms. On the N64 the effects went from 75% to 100% of the sound player's volume.
 - Stretched screen: 5 rows become 6, the fifth drawn twice by the RDP, so no extra CPU work.
 - Checks: the strict interpreter now runs the display list too and compares all 320x240 pixels of every frame (9,002 frames: stretched, bars, switching), and keeps the SRAM between runs (autosave, power off, Continue). Two new tests, `no_keyboard_settings` and `no_keyboard_pad`. With the jump's gain off, only the changed menus differ from the old baseline; then re-recorded.
+
+## N64 port, the music's pitch (26 Dec)
+
+- The music (and the speaker tones, which are notes too) played 5.55 semitones too low on the N64. The SDK's GenMidiBank is recorded for 44100 Hz output; NuSystem plays at 32000 Hz, and the audio library plays recordings at the output rate without correcting. Measured by decoding recordings from the bank: 52 of 52 fit 44100 Hz. Found first in another project that uses the same bank.
+- Fix at build time, `tools/n64_bank.py` (run by `tools/n64_music.sh`): all 294 key maps up 555 cents, so no extra processor time (a 44100 Hz output would cost about 38% more audio work). The library can't play a recording at more than twice its speed; 31 of the songs' 49468 notes and the highest speaker tones would need more, so programs 36, 58 and 80 get a half-rate copy of their recording for the top keys. The build stops if a note is still out of reach.
+- The recorded effects (X1..X18) were right already: their pitch is worked out from the output rate.
+- Checked in the simulator, old ROM against new: the same notes on the same frames, each at 1.378 times its old speed.

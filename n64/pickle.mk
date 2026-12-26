@@ -63,7 +63,7 @@ $(SDK_O): $(OBJ_DIR)/%.o: %.c | $(OBJ_DIR)
 # the music and sound effects: songs.sbk and samples.raw (into music.s),
 # songs.h and samples.h (for platform_n64.c)
 MUSIC := $(BUILD_DIR)/music/songs.sbk
-$(MUSIC): data/pw.pak tools/xmi2mid.py tools/n64_samples.py tools/n64_music.sh
+$(MUSIC): data/pw.pak tools/xmi2mid.py tools/n64_samples.py tools/n64_bank.py tools/n64_music.sh
 	@echo "MUS  $@"
 	@bash tools/n64_music.sh
 $(BUILD_DIR)/music/songs.h $(BUILD_DIR)/music/samples.h $(BUILD_DIR)/music/samples.raw: $(MUSIC)

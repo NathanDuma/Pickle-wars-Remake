@@ -3,7 +3,8 @@
 # (tools/xmi2mid.py), compressed for the N64's sequence player (midicomp) and
 # packed into one sequence bank, build/n64/music/songs.sbk (sbc), plus
 # songs.h; and the digitized sound effects, samples.raw and samples.h
-# (tools/n64_samples.py). Run by n64/pickle.mk, from the project folder.
+# (tools/n64_samples.py); and the instruments, bank.ctl and bank.tbl
+# (tools/n64_bank.py). Run by n64/pickle.mk, from the project folder.
 set -e
 OUT=build/n64/music
 export PATH="$PATH:/opt/crashsdk/bin"
@@ -23,4 +24,6 @@ while read -r n; do
 done < "$OUT/list.txt"
 sbc -o "$OUT/songs.sbk" $cmfs > /dev/null
 python3 tools/n64_samples.py data/pw.pak "$OUT"
+BANK=/usr/lib/n64/soundbanks/GenMidiBank
+python3 tools/n64_bank.py $BANK.ctl $BANK.tbl "$OUT"
 echo "music: $(wc -l < "$OUT/list.txt") songs, largest $(ls -S "$OUT"/*.cmf | head -1 | xargs stat -c %s) bytes, bank $(stat -c %s "$OUT/songs.sbk") bytes"
