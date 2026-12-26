@@ -52,7 +52,8 @@ void n64_blit(const uint8_t *fb, const uint16_t lut[256], uint16_t *out);
 //   stick or D-pad: move (up also jumps, as in the original)
 //   A jump, B throw, Start = Esc (the menu), Z = Enter (doors, switches, warps)
 //   In menus and messages A chooses and B goes back (the core: pw_play_modal.c)
-//   C-up / C-down look up / down, R = Yes, L = No, C-left = sound on/off,
+//   C-up / C-down look up / down, R = Yes, L = No (while
+//   playing both are Enter too: pw_play.c), C-left = sound on/off,
 //   C-right = help
 // Hold L + R, then press:
 //   Z       the E+L+M cheat (20 carrots and 20 vegetables, score back to 0)

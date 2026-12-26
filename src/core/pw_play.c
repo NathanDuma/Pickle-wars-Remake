@@ -94,6 +94,11 @@ void pw_play_tick(uint32_t buttons)
     // press that did must not go on to jump or throw
     game.swallow &= buttons;
     buttons &= ~game.swallow;
+    // the N64's R and L (Yes and No) open doors too, like Z, while playing
+    if (!Platform_HasKeyboard() && game.modal == MODAL_NONE && !game.in_cine &&
+        (buttons & (PW_BTN_YES | PW_BTN_NO))) {
+        buttons |= PW_BTN_ENTER;
+    }
     game.buttons = buttons;
     pw_music_tick();
     if (buttons & (PW_BTN_DEBUG_PREV | PW_BTN_DEBUG_NEXT) || game.debug_prev) {

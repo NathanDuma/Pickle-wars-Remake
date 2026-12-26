@@ -62,7 +62,7 @@ The N64 version uses the Modern SDK (libultra and NuSystem with a modern GCC) in
 
 The ROM needs no Expansion Pak.
 
-Controls on the N64: stick or D-pad to move, **A** jump, **B** throw, **Z** = doors, switches and warps, **Start** = the menu, in menus **A** chooses and **B** goes back, **C-up/C-down** look up/down, **R** = Yes, **L** = No, **C-left** sound on/off, **C-right** help. To type a name: up/down change the letter, right adds a letter, left deletes, A when done. Help (C-right, or Instructions in the menu) is a page of our own that names the controller's buttons (`assets/n64/N64HELP.txt`, and its Romanian version).
+Controls on the N64: stick or D-pad to move, **A** jump, **B** throw, **Z**, **L** or **R** = doors, switches and warps, **Start** = the menu, in menus **A** chooses and **B** goes back, **C-up/C-down** look up/down, in questions **R** = Yes, **L** = No, **C-left** sound on/off, **C-right** help. To type a name: up/down change the letter, right adds a letter, left deletes, A when done. Help (C-right, or Instructions in the menu) is a page of our own that names the controller's buttons (`assets/n64/N64HELP.txt`, and its Romanian version).
 
 Game options on the N64 also has **Christmas mode** (by the date, on, off), **Screen size** (the original with black bars, or stretched to fill the screen) and, under Music & sound (on the PC too), the music and effects volumes. They are saved in `CONFIG.PW1`.
 

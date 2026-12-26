@@ -7,7 +7,7 @@ A sau Sus.........Săritură
 B..............SaladShooter
 C-sus.........Privește sus
 C-jos..........Privește jos
-Z............Deschide ușa,
+Z, L sau R...Deschide ușa,
         apasă comutatorul,
           pornește warp-ul
 Start..................Meniu
@@ -39,12 +39,12 @@ Morcovii sunt viața ta.
 
 Un buton roșu pornește o
 platformă mobilă: stai
-lângă el și apasă Z.
+lângă el, apasă Z, L sau R.
 Un comutator e pornit când
 clipește roșu.
 
 Ușile și warp-urile se
-deschid cu Z. Dacă
+deschid cu Z, L sau R. Dacă
 unul nu se deschide, ține
 Z apăsat și mergi
 înainte și înapoi în fața

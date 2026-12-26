@@ -7,7 +7,7 @@ A or Up................Jump
 B..............SaladShooter
 C-up................Look up
 C-down............Look down
-Z................Open door,
+Z, L or R........Open door,
                flip switch,
              activate warp
 Start..................Menu
@@ -39,13 +39,13 @@ they steal your carrots!
 
 A red button starts a
 moving platform: stand at
-it and press Z. A
+it and press Z, L or R. A
 switch is on when it
 blinks red.
 
 Doors and warps open with
-Z. If one doesn't, hold
-Z down and walk
+Z, L or R. If one
+doesn't, hold Z and walk
 back and forth in front
 of it.
 

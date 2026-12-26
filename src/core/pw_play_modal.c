@@ -106,7 +106,10 @@ static uint32_t controller_keys(uint32_t pressed)
     bool a = (pressed & PW_BTN_JUMP) != 0;
     bool back = (pressed & (PW_BTN_FIRE | PW_BTN_ESCAPE)) != 0;
 
-    game.swallow |= game.buttons & (PW_BTN_JUMP | PW_BTN_FIRE);
+    if (game.modal == MODAL_BUBBLE || game.modal == MODAL_TEXTWIN) {
+        back = back || (pressed & (PW_BTN_YES | PW_BTN_NO)) != 0;     // R and L, like Z
+    }
+    game.swallow |= game.buttons & (PW_BTN_JUMP | PW_BTN_FIRE | PW_BTN_YES | PW_BTN_NO);
     switch (game.modal) {
     case MODAL_YESNO:                                         // Enter would mean No
         if (a) return PW_BTN_YES;
