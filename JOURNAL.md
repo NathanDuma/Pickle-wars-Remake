@@ -995,3 +995,9 @@ Ported as `pw_items.key_panel` + `draw_hud`. Headless test key `g` gives one key
 - Fix at build time, `tools/n64_bank.py` (run by `tools/n64_music.sh`): all 294 key maps up 555 cents, so no extra processor time (a 44100 Hz output would cost about 38% more audio work). The library can't play a recording at more than twice its speed; 31 of the songs' 49468 notes and the highest speaker tones would need more, so programs 36, 58 and 80 get a half-rate copy of their recording for the top keys. The build stops if a note is still out of reach.
 - The recorded effects (X1..X18) were right already: their pitch is worked out from the output rate.
 - Checked in the simulator, old ROM against new: the same notes on the same frames, each at 1.378 times its old speed.
+
+## Letters with their top half missing on another computer (27 Dec)
+
+- Reported with a photo: M, N, E, P, a, m, r, g, h, 0 and others were half as high; S, t, Q and others were fine. The broken ones are exactly the letters 8 pixels wide.
+- Cause, worked out from the photo: that computer's `pw.pak` comes from a game copy whose font file has 8 bytes per character, one per row. Ours has 16, with a spare byte after each row of an 8 pixels wide letter, and the code always expected that spare byte, so it showed every second row. Converting our font to that layout gives the same picture as the photo, letter for letter. That copy's own font file hasn't been seen.
+- Fix: `pw_font.c` picks the row size by the file's length. `test_n64_logic` draws every character with both layouts.

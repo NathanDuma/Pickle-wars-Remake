@@ -10,6 +10,7 @@ enum {
     LAST_CHAR  = 0x7F,
     CHAR_COUNT = 96,
     BITS_START = 194,              // where the bitmaps begin in the file
+    FULL_STRIDE = 16,              // bytes per character in the usual font file
     HIDE_NEXT  = 0x7F,             // this byte hides the byte after it
     FIRST_EXTRA = 0x80,            // the added Romanian letters
 };
@@ -38,6 +39,14 @@ static void set_bit(uint8_t *bitmap, int row_bytes, int row, int col)
     if (col >= 0 && col < row_bytes * 8) {
         bitmap[row * row_bytes + col / 8] |= (uint8_t)(0x80 >> (col % 8));
     }
+}
+
+// Bytes in one row of a character's bitmap. One release of the game has a
+// smaller font file, 8 bytes per character, without the spare byte that the
+// usual file has after each row of an 8 pixels wide letter.
+static int row_size(const pw_font *f, int width)
+{
+    return f->stride < FULL_STRIDE ? (width + 7) / 8 : width / 8 + 1;
 }
 
 // Rows of an original character's bitmap (never more than its 16 bytes hold).
@@ -80,7 +89,7 @@ static void make_letter(const pw_font *f, int e, pw_font_letter *out)
 {
     int index = k_extra[e].base - FIRST_CHAR;
     int width = f->width[index];
-    int row_bytes = width / 8 + 1;
+    int row_bytes = row_size(f, width);
     int rows = glyph_rows(f, index, row_bytes);
     const uint8_t *src = f->bits + index * f->stride;
     int centre = ink_centre(src, row_bytes, rows, width);
@@ -242,10 +251,10 @@ static void draw_char(uint8_t *fb, const pw_rect *clip, const pw_font *f, unsign
         bitmap = l->bits;
     } else {
         width = f->width[c - FIRST_CHAR];
-        rows = glyph_rows(f, c - FIRST_CHAR, width / 8 + 1);
+        rows = glyph_rows(f, c - FIRST_CHAR, row_size(f, width));
         bitmap = f->bits + (c - FIRST_CHAR) * f->stride;
     }
-    int row_bytes = width / 8 + 1;
+    int row_bytes = row_size(f, width);
     for (int row = 0; row < rows; row++) {
         int py = y - rows + 1 + row + drop;
         if (py < clip->y || py >= clip->y + clip->h) {

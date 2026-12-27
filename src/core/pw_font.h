@@ -6,6 +6,8 @@
 //   bytes 98-193  height of each character in rows
 //   then          each character's bitmap, 16 bytes per character;
 //                 (width / 8 + 1) bytes per row, top bit = leftmost pixel
+// One release of the game has a smaller file, 8 bytes per character, with
+// (width + 7) / 8 bytes per row; the file's length tells which it is.
 //
 // Text is drawn upward from y: y is the bottom row of the line (the
 // baseline), so a character h rows tall covers y - h + 1 .. y. Lower-case
@@ -43,7 +45,7 @@ typedef struct {
     const uint8_t *width;          // [96], points into the font file
     const uint8_t *rows;           // [96]
     const uint8_t *bits;           // [96 * stride]
-    int stride;                    // bytes per character bitmap (16)
+    int stride;                    // bytes per character bitmap (16, or 8)
     pw_font_letter extra[PW_FONT_EXTRA];
 } pw_font;
 

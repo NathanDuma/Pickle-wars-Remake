@@ -1,6 +1,7 @@
 // test_n64_logic.c - checks of the N64 platform's portable parts on the PC:
 // the ROM pak reader against the PC one (every asset, byte for byte), the
-// picture conversion, the controller mapping and the tick timing.
+// picture conversion, the controller mapping and the tick timing; and that
+// both font file layouts (pw_font.h) draw the same letters.
 // Usage: test_n64_logic PAK. Prints "PASS ..." or the first failure.
 #include <stdio.h>
 #include <stdlib.h>
@@ -10,6 +11,7 @@
 #include "n64/n64_logic.h"
 #include "../core/pw_types.h"
 #include "../core/pw_audio.h"
+#include "../core/pw_font.h"
 #include "platform.h"
 
 static int s_failed;
@@ -41,6 +43,42 @@ static bool rom_read(uint32_t offset, void *dst, uint32_t len)
 int Platform_AssetFind(const char *name)      { return pak_rom_find(name); }
 uint32_t Platform_AssetSize(int i)            { return pak_rom_size(i); }
 uint32_t Platform_LoadAsset(int i, void *dst, uint32_t max) { return pak_rom_load(i, dst, max); }
+int Platform_GetMonth(void)                   { return 0; }
+
+// The font as the release with 8 bytes per character has it must draw every
+// character, the added Romanian ones too, exactly like the usual file.
+static void test_small_font(void)
+{
+    enum { CHARS = 96, HEAD = 194 };
+    static uint8_t usual[2048], small[HEAD + CHARS * 8], want[PW_SCREEN_W * PW_SCREEN_H], got[sizeof(want)];
+    static pw_font f, g;
+    int i = pak_find("PW1.MIS/PW1.FT0");
+    if (i < 0 || pak_size(i) != HEAD + CHARS * 16) {
+        return;                                 // this pak has the small one itself
+    }
+    pak_load(i, usual, sizeof(usual));
+    memcpy(small, usual, HEAD);
+    for (int c = 0; c < CHARS; c++) {
+        int width = usual[2 + c], from = width / 8 + 1, to = (width + 7) / 8;
+        for (int row = 0; row < 8 && (row + 1) * to <= 8; row++) {
+            memcpy(small + HEAD + c * 8 + row * to, usual + HEAD + c * 16 + row * from, (size_t)to);
+        }
+    }
+    expect(pw_font_parse(&f, usual, HEAD + CHARS * 16) && pw_font_parse(&g, small, sizeof(small)),
+           "a font file is refused");
+    pw_rect all = { 0, 0, PW_SCREEN_W, PW_SCREEN_H };
+    int ink = 0;
+    for (int c = 0x20; c < 0x80 + PW_FONT_EXTRA; c++) {
+        char text[2] = { (char)c, 0 };
+        memset(want, 0, sizeof(want));
+        memset(got, 0, sizeof(got));
+        int x1 = pw_font_draw(want, &all, &f, text, 20, 40, 1);
+        int x2 = pw_font_draw(got, &all, &g, text, 20, 40, 1);
+        expect(x1 == x2 && memcmp(want, got, sizeof(want)) == 0, "the small font draws a character differently");
+        ink += memchr(got, 1, sizeof(got)) != NULL;
+    }
+    expect(ink > 90, "the small font draws too few characters");
+}
 
 int main(int argc, char **argv)
 {
@@ -81,6 +119,8 @@ int main(int argc, char **argv)
         }
     }
     expect(pak_rom_find("NO SUCH ASSET") == -1, "a missing asset is found");
+
+    test_small_font();
 
     // ---- picture: palette to RGBA5551, black bars, pixels in place
     uint8_t pal[768];
