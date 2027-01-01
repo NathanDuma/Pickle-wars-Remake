@@ -36,7 +36,7 @@ static int     s_episode;
 
 static uint8_t   s_sprbuf[SPR_MAX];
 static uint8_t   s_tmp[PAGE_BYTES];
-static uint8_t   s_fontdata[2048];
+static uint8_t   s_fontdata[PW_FONT_FILE_MAX];
 static pw_font s_font;
 
 static int     s_active;
@@ -779,10 +779,7 @@ bool pw_cine_start(int episode, int n)
     if (s_len < 6) return false;
     s_pc = pw_read_u16_le(s_script + 2);
 
-    idx = find_asset(episode == 1 ? "PW1.MIS/PW1.FT0" : "PW.MIS/PW.FT0", "PW1.MIS/PW1.FT0");
-    if (idx >= 0 && Platform_AssetSize(idx) <= sizeof(s_fontdata)) {
-        pw_font_parse(&s_font, s_fontdata, Platform_LoadAsset(idx, s_fontdata, sizeof(s_fontdata)));
-    }
+    pw_font_load(&s_font, episode, s_fontdata);
     s_pool_used = 0;
     for (i = 0; i < MAX_SLOTS; i++) s_slot[i].w = 0;
     for (i = 0; i < 3; i++) s_cyc[i].on = false;

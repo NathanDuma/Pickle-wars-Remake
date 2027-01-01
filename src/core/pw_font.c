@@ -4,6 +4,7 @@
 #include "pw_festive.h"
 #include "pw_lang.h"
 #include "pw_types.h"
+#include "../platform/platform.h"
 
 enum {
     FIRST_CHAR = 0x20,
@@ -11,6 +12,7 @@ enum {
     CHAR_COUNT = 96,
     BITS_START = 194,              // where the bitmaps begin in the file
     FULL_STRIDE = 16,              // bytes per character in the usual font file
+    MAX_CHAR_SIZE = 16,            // no letter or digit is wider or taller
     HIDE_NEXT  = 0x7F,             // this byte hides the byte after it
     FIRST_EXTRA = 0x80,            // the added Romanian letters
 };
@@ -147,6 +149,32 @@ static void make_letter(const pw_font *f, int e, pw_font_letter *out)
     out->rows = total;
 }
 
+// Whether every letter and digit has a size and some ink.
+static bool letters_ok(const pw_font *f)
+{
+    for (int c = '0'; c <= 'z'; c++) {
+        if ((c > '9' && c < 'A') || (c > 'Z' && c < 'a')) {
+            continue;
+        }
+        int index = c - FIRST_CHAR;
+        int width = f->width[index];
+        if (width < 1 || width > MAX_CHAR_SIZE || f->rows[index] < 1 || f->rows[index] > MAX_CHAR_SIZE) {
+            return false;
+        }
+        const uint8_t *bitmap = f->bits + index * f->stride;
+        int row_bytes = row_size(f, width);
+        int rows = glyph_rows(f, index, row_bytes);
+        bool ink = false;
+        for (int row = 0; row < rows && !ink; row++) {
+            ink = row_has_ink(bitmap, row_bytes, row, width);
+        }
+        if (!ink) {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool pw_font_parse(pw_font *f, const uint8_t *data, int len)
 {
     f->ok = false;
@@ -157,10 +185,26 @@ bool pw_font_parse(pw_font *f, const uint8_t *data, int len)
     f->rows = data + 2 + CHAR_COUNT;
     f->bits = data + BITS_START;
     f->stride = (len - BITS_START) / CHAR_COUNT;
-    f->ok = f->stride > 0;
+    f->ok = f->stride > 0 && letters_ok(f);
     if (f->ok) {
         for (int e = 0; e < PW_FONT_EXTRA; e++) {
             make_letter(f, e, &f->extra[e]);
+        }
+    }
+    return f->ok;
+}
+
+bool pw_font_load(pw_font *f, int episode, uint8_t *file)
+{
+    static const char *const k_files[] = { "PW1.MIS/PW1.FT0", "PW.MIS/PW.FT0", "PW.GF/FT0.SPR" };
+    enum { FILES = sizeof(k_files) / sizeof(k_files[0]) };
+
+    f->ok = false;
+    int first = episode == 1 ? 0 : 1;
+    for (int i = 0; i < FILES && !f->ok; i++) {
+        int idx = Platform_AssetFind(k_files[(first + i) % FILES]);
+        if (idx >= 0) {
+            pw_font_parse(f, file, (int)Platform_LoadAsset(idx, file, PW_FONT_FILE_MAX));
         }
     }
     return f->ok;

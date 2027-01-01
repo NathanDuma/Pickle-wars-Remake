@@ -268,10 +268,9 @@ bool pw_world_load(pw_world *w, int index)
         // the key box), although the P5 file says dark teal.
         memset(w->palette, 0, 3);
     }
-    idx = pw_asset_find2(ep1 ? "PW1.FT0" : "PW.FT0", mis, NULL);
-    if (idx >= 0) {
-        raw = pw_asset_load(idx, &len);
-        pw_font_parse(&w->font, raw, (int)len);
+    raw = pw_arena_alloc(PW_FONT_FILE_MAX);
+    if (raw != NULL) {
+        pw_font_load(&w->font, w->episode, raw);
     }
     pw_world_reload_mail(w);
 

@@ -40,7 +40,11 @@ static bool rom_read(uint32_t offset, void *dst, uint32_t len)
 }
 
 // The core's sounds read the pak the way the N64 does.
-int Platform_AssetFind(const char *name)      { return pak_rom_find(name); }
+static const char *s_hidden;                   // an asset to act as missing
+int Platform_AssetFind(const char *name)
+{
+    return s_hidden != NULL && strcmp(name, s_hidden) == 0 ? -1 : pak_rom_find(name);
+}
 uint32_t Platform_AssetSize(int i)            { return pak_rom_size(i); }
 uint32_t Platform_LoadAsset(int i, void *dst, uint32_t max) { return pak_rom_load(i, dst, max); }
 int Platform_GetMonth(void)                   { return 0; }
@@ -78,6 +82,24 @@ static void test_small_font(void)
         ink += memchr(got, 1, sizeof(got)) != NULL;
     }
     expect(ink > 90, "the small font draws too few characters");
+}
+
+// An episode whose own font is missing or unusable gets another copy.
+static void test_font_fallback(void)
+{
+    static const char *const k_own[] = { "PW1.MIS/PW1.FT0", "PW.MIS/PW.FT0", "PW.MIS/PW.FT0" };
+    static uint8_t file[PW_FONT_FILE_MAX];
+    static pw_font f;
+    for (int episode = 1; episode <= 3; episode++) {
+        s_hidden = NULL;
+        expect(pw_font_load(&f, episode, file), "an episode has no font");
+        s_hidden = k_own[episode - 1];
+        expect(pw_font_load(&f, episode, file) && pw_font_width(&f, "MAIN MENU") > 0,
+               "no text when an episode's own font is missing");
+    }
+    s_hidden = NULL;
+    memset(file, 0, sizeof(file));
+    expect(!pw_font_parse(&f, file, sizeof(file)), "an empty font is accepted");
 }
 
 int main(int argc, char **argv)
@@ -121,6 +143,7 @@ int main(int argc, char **argv)
     expect(pak_rom_find("NO SUCH ASSET") == -1, "a missing asset is found");
 
     test_small_font();
+    test_font_fallback();
 
     // ---- picture: palette to RGBA5551, black bars, pixels in place
     uint8_t pal[768];

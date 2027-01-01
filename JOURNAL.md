@@ -1001,3 +1001,9 @@ Ported as `pw_items.key_panel` + `draw_hud`. Headless test key `g` gives one key
 - Reported with a photo: M, N, E, P, a, m, r, g, h, 0 and others were half as high; S, t, Q and others were fine. The broken ones are exactly the letters 8 pixels wide.
 - Cause, worked out from the photo: that computer's `pw.pak` comes from a game copy whose font file has 8 bytes per character, one per row. Ours has 16, with a spare byte after each row of an 8 pixels wide letter, and the code always expected that spare byte, so it showed every second row. Converting our font to that layout gives the same picture as the photo, letter for letter. That copy's own font file hasn't been seen.
 - Fix: `pw_font.c` picks the row size by the file's length. `test_n64_logic` draws every character with both layouts.
+
+## No text at all in episodes 2 and 3 on that computer (27 Dec)
+
+- Reported: in the levels with Linda, no score, SaladShooter count, keys or level title, and the menu is a tiny empty box that still works.
+- That is what the game does without a font. Episodes 2 and 3 have their own copy (`PW.MIS/PW.FT0`); a pak where it is missing, empty or all zeros gives exactly this. Memory is not the cause (395 KB of 512 used at most in the levels measured). That computer's pak hasn't been seen, so why its copy is unusable isn't known.
+- Fix: `pw_font_load`, used by the levels and the cinematics. A font whose letters or digits have no size or no ink is refused, and the other copies are tried (`PW1.MIS/PW1.FT0`, `PW.GF/FT0.SPR`); in our files all three are identical. `test_n64_logic` covers it.

@@ -31,6 +31,7 @@
 
 #define PW_FONT_EXTRA       10     // number of added letters
 #define PW_FONT_EXTRA_BYTES 40     // room for one added letter's bitmap
+#define PW_FONT_FILE_MAX    2048   // room for a font file (the usual one is 1730 bytes)
 
 typedef struct {
     int width;                     // pen movement
@@ -50,7 +51,13 @@ typedef struct {
 } pw_font;
 
 // Reads a font file already in memory (which must stay loaded).
+// False if it is too short, or if a letter or digit has no size or no ink.
 bool pw_font_parse(pw_font *f, const uint8_t *data, int len);
+
+// Loads an episode's font into file[PW_FONT_FILE_MAX] (which must stay loaded).
+// Episode 1 has one copy, episodes 2 and 3 share another; if the right one is
+// missing or unusable, the other copies are tried.
+bool pw_font_load(pw_font *f, int episode, uint8_t *file);
 
 // Width of s in pixels.
 int pw_font_width(const pw_font *f, const char *s);
